@@ -205,8 +205,11 @@ extra asset pipeline.
    [`deploy/huggingface/README.md`](deploy/huggingface/README.md).
 2. **Render** — dashboard → New → Blueprint → pick this repo. `render.yaml`
    provisions the service, mounts a 1 GB disk at `/data` for SQLite and sets the
-   environment. Fill in `CORS_ORIGIN` (your Vercel origin) and optionally
-   `OPENF1_API_KEY`.
+   environment (Render injects `PORT`; the app binds to it). Fill in `CORS_ORIGIN`
+   (your Vercel origin) and optionally `OPENF1_API_KEY`.
+   On Render's **free** plan a disk cannot be mounted: delete the `disk:` block
+   and set `DATABASE_URL=/tmp/pitlane.db`, accepting that snapshots are rebuilt
+   after each spin-down and the UI labels the data as served stale.
 3. **Anywhere else**: `docker build -t pitlane-api .` then
    `docker run -p 3001:3001 -v pitlane-data:/data -e CORS_ORIGIN=https://your-app.vercel.app pitlane-api`.
    Without Docker: `npm ci && CORS_ORIGIN=… npm run start:api` (Node 20+). Koyeb's
