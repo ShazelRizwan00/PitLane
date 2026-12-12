@@ -3,6 +3,11 @@
 # One-click: Render dashboard → New → Blueprint → pick this repo. Then copy the
 # service URL into Vercel as VITE_API_BASE_URL (append /api) and set
 # CORS_ORIGIN below to the Vercel domain.
+#
+# Free plan note: Render's free instances cannot mount a disk. On free, delete
+# the `disk:` block below and set DATABASE_URL=/tmp/pitlane.db — the API then
+# rebuilds its snapshots after each spin-down, which the UI labels as stale/miss
+# instead of pretending the data is fresh.
 services:
   - type: web
     name: pitlane-api
@@ -17,8 +22,8 @@ services:
         value: production
       - key: HOST
         value: 0.0.0.0
-      - key: PORT
-        value: "3001"
+      # PORT is deliberately not set here: Render injects its own and the app
+      # binds to it (config reads process.env.PORT).
       - key: SEASON
         value: "2026"
       # SQLite lives on a mounted disk so prediction snapshots survive deploys.
