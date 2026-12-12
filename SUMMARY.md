@@ -173,20 +173,20 @@ artifacts rather than documentation.
 
 | Artifact | Purpose |
 | --- | --- |
-|  | SPA rewrite (excluding  and ), immutable assets, one-week model cache |
-|  | API image (node 22-slim, production deps,  volume, health check) |
-|  | Render blueprint: docker service,  check, 1 GB disk at  |
-|  | 6.6 MB, 267,690 tris — desktop LOD |
-|  | 2.0 MB, 58,297 tris — ≤768 px and  tier |
+| `vercel.json` | SPA rewrite (excluding `/assets/` and `/models/`), immutable assets, one-week model cache |
+| `Dockerfile` | API image (node 22-slim, production deps, `/data` volume, health check) |
+| `render.yaml` | Render blueprint: docker service, `/api/health` check, 1 GB disk at `/data` |
+| `public/models/f1.glb` | 6.6 MB, 267,690 tris — desktop LOD |
+| `public/models/f1-mobile.glb` | 2.0 MB, 58,297 tris — ≤768 px and `reduced` tier |
 
 Frontend and API deploy separately: the SPA is static, the API is a long-lived
 Node process with SQLite. Deploy the API first, then set
- on the frontend and
- on the API.
+`VITE_API_BASE_URL=https://<api-host>/api` on the frontend and
+`CORS_ORIGIN=https://<frontend-host>` on the API.
 
 Performance budget after the hardware pass: DPR caps 1.5 / 1.25 / 1.0, one scene
 render per frame (static shadow map and contact shadow), half-resolution bloom
 and DOF, SMAA only below 1.5 DPR, demand rendering so an idle stage renders zero
-frames, tier-aware LOD.  reports tier, fps, settled,
+frames, tier-aware LOD. `window.__PITLANE_STATS__` reports tier, fps, settled,
 frames and dpr. Entry chunk: 7.8 kB gz; three.js and post-processing stay in the
 lazy scene chunks.
