@@ -192,18 +192,30 @@ The hero downloads `public/models/f1.glb` (6.6 MB, 268k tris) or
 for the `reduced` quality tier). Both ship in the repo, so the build needs no
 extra asset pipeline.
 
-**API → Render, Railway, Fly, a VPS or plain Docker**
+**API → a free host, or Render, Railway, Fly, a VPS or plain Docker**
 
-1. **Render**: dashboard → New → Blueprint → pick this repo. `render.yaml`
+1. **Hugging Face Spaces (free, no card, 2 vCPU / 16 GB)** — everything needed is
+   in `deploy/huggingface/`: a `README.md` with the Space metadata and a
+   `Dockerfile` that clones this repo at build time, so it never drifts. Create a
+   *Docker / Blank / CPU basic* Space, push those two files, set `CORS_ORIGIN`
+   (and optionally `OPENF1_API_KEY`) as Space variables, then use
+   `https://<user>-pitlane-api.hf.space/api` as `VITE_API_BASE_URL`. Trade-off:
+   the container disk is ephemeral, so prediction snapshots are rebuilt on
+   restart, and an idle Space cold-starts in a few seconds. Full steps:
+   [`deploy/huggingface/README.md`](deploy/huggingface/README.md).
+2. **Render** — dashboard → New → Blueprint → pick this repo. `render.yaml`
    provisions the service, mounts a 1 GB disk at `/data` for SQLite and sets the
    environment. Fill in `CORS_ORIGIN` (your Vercel origin) and optionally
    `OPENF1_API_KEY`.
-2. **Anywhere else**: `docker build -t pitlane-api .` then
+3. **Anywhere else**: `docker build -t pitlane-api .` then
    `docker run -p 3001:3001 -v pitlane-data:/data -e CORS_ORIGIN=https://your-app.vercel.app pitlane-api`.
-   Without Docker: `npm ci && CORS_ORIGIN=… npm run start:api` (Node 20+).
-3. Persist the directory holding `DATABASE_URL` (`/data/pitlane.db` in the
+   Without Docker: `npm ci && CORS_ORIGIN=… npm run start:api` (Node 20+). Koyeb's
+   free instance and a free Oracle Cloud VM both run the same image.
+4. Persist the directory holding `DATABASE_URL` (`/data/pitlane.db` in the
    container, `server/data/pitlane.db` locally) so snapshots survive restarts.
-4. Verify `GET /api/health` returns `{"status":"ok", ...}` before pointing the
+   On an ephemeral host that directory is re-created — a cache miss, not data
+   loss.
+5. Verify `GET /api/health` returns `{"status":"ok", ...}` before pointing the
    frontend at it — the footer health dot reads the same endpoint.
 
 `vercel.json` is frontend-only on purpose; do not deploy `server/` to Vercel

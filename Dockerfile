@@ -12,6 +12,12 @@ ENV NODE_ENV=production \
 
 WORKDIR /app
 
+# better-sqlite3 ships prebuilt binaries, but keep a toolchain so a missing
+# prebuild (different Node ABI) compiles instead of failing the deploy.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3 make g++ \
+ && rm -rf /var/lib/apt/lists/*
+
 # Install production dependencies first so the layer caches between code changes.
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
