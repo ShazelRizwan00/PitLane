@@ -221,7 +221,14 @@ async function runDesktop(browser) {
   check('nose direction resolved', typeof diag.info?.frontAtPlusZ === 'boolean', `frontAtPlusZ=${diag.info?.frontAtPlusZ}`);
   check('quality tier reported', diag.quality === 'cinematic', diag.quality);
   check('pixel ratio honours the cinematic cap', (diag.stats?.dpr ?? 9) <= 1.5, `dpr ${diag.stats?.dpr}`);
-  check('camera arrived at the home pose', Boolean(diag.cam), JSON.stringify(diag.cam ?? null));
+  const chapterProgress = Number(diag.cam?.p ?? -1);
+  check(
+    'scroll progress is reported to the rig',
+    chapterProgress >= 0 && chapterProgress <= 0.02,
+    `p=${chapterProgress}`
+  );
+  const camDistance = Array.isArray(diag.cam?.cam) ? Math.hypot(...diag.cam.cam) : 0;
+  check('camera sits at a studio distance', camDistance > 6 && camDistance < 26, `|cam|=${camDistance.toFixed(1)} m`);
   check('no horizontal overflow', diag.overflow <= 0, `${diag.overflow}px`);
   check('copy names the W17', /2026 mercedes/i.test(diag.body), 'hero copy');
   check('attribution present', /cc by 4.0/i.test(diag.body) && /dave love/i.test(diag.body), 'credit in footer + hero');

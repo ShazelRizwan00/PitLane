@@ -168,3 +168,25 @@ Full descriptions live in `.env.example` and `server/.env.example`.
 screenshot) predate this rebuild. They are not referenced by the app and can be
 deleted whenever you are ready; they were left in place because they are design
 artifacts rather than documentation.
+
+## 9. Shipping
+
+| Artifact | Purpose |
+| --- | --- |
+|  | SPA rewrite (excluding  and ), immutable assets, one-week model cache |
+|  | API image (node 22-slim, production deps,  volume, health check) |
+|  | Render blueprint: docker service,  check, 1 GB disk at  |
+|  | 6.6 MB, 267,690 tris — desktop LOD |
+|  | 2.0 MB, 58,297 tris — ≤768 px and  tier |
+
+Frontend and API deploy separately: the SPA is static, the API is a long-lived
+Node process with SQLite. Deploy the API first, then set
+ on the frontend and
+ on the API.
+
+Performance budget after the hardware pass: DPR caps 1.5 / 1.25 / 1.0, one scene
+render per frame (static shadow map and contact shadow), half-resolution bloom
+and DOF, SMAA only below 1.5 DPR, demand rendering so an idle stage renders zero
+frames, tier-aware LOD.  reports tier, fps, settled,
+frames and dpr. Entry chunk: 7.8 kB gz; three.js and post-processing stay in the
+lazy scene chunks.
