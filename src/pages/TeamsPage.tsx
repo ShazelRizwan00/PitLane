@@ -1,157 +1,174 @@
-import { useConstructorStandings } from '../hooks/useConstructorStandings';
-import { PageHeader } from '../components/ui/PageHeader';
-import { Badge } from '../components/ui/Badge';
-import { TableSkeleton, ChartSkeleton } from '../components/ui/Skeleton';
-import { ErrorState } from '../components/ui/ErrorState';
-import { EmptyState } from '../components/ui/EmptyState';
-import { ConstructorPointsChart } from '../components/charts/ConstructorPointsChart';
-import { getTeamColor } from '../lib/teamColors';
-import { BarChart3 } from 'lucide-react';
+import { SEASON, useConstructorStandings, useDriverStandings } from '@/api/hooks';
+import { PageIntro } from '@/components/layout/PageIntro';
+import { ActionButton, BarMeter, LoadingBlock, Panel, PanelHead, Sparkline, StateBlock, Tag } from '@/components/ui/kit';
+import { Reveal } from '@/motion/Reveal';
+import { formatPoints } from '@/lib/format';
 
 export function TeamsPage() {
-  const { status, data, error, retry } = useConstructorStandings(2026);
+  const constructors = useConstructorStandings();
+  const drivers = useDriverStandings();
+  const standings = constructors.data?.standings ?? [];
+  const totalPoints = standings.reduce((total, standing) => total + standing.points, 0) || 1;
+  const leaderPoints = standings[0]?.points ?? 1;
 
-  if (status === 'loading') {
-    return (
-      <div className="space-y-6">
-        <div className="h-12 border border-[var(--line)] bg-[var(--surface)] animate-pulse" />
-        <ChartSkeleton />
-        <TableSkeleton rows={10} columns={5} />
-      </div>
-    );
-  }
-
-  if (status === 'error' || !data) {
-    return (
-      <ErrorState
-        title="Constructor Standings Unavailable"
-        message={error?.message || 'Could not fetch team standings.'}
-        onRetry={retry}
-      />
-    );
-  }
-
-  if (!data.standings || data.standings.length === 0) {
-    return (
-      <EmptyState
-        title="No Constructor Standings Recorded"
-        message="Team standings will appear after the first race of the championship."
-      />
-    );
-  }
-
-  const leaderPoints = data.leader?.points ?? 1;
-  const totalTeams = data.standings.length;
+  const driversByTeam = (constructorId: string) =>
+    (drivers.data?.standings ?? []).filter((standing) => standing.constructor.id === constructorId);
 
   return (
-    <div className="space-y-6 section-reveal">
-      <PageHeader
-        title="Constructors"
-        subtitle={`Round ${data.round} classification · ${totalTeams} teams`}
-        badge={
-          <Badge variant="default">
-            2026 Season
-          </Badge>
+    <div className="pb-24">
+      <PageIntro
+        eyebrow={`${SEASON} · Constructors' championship`}
+        title="Eleven teams, one constructors' fight"
+        description="Points, wins and podiums by constructor, with the share of the championship each team owns."
+        meta={
+          <>
+            <div>
+              <p className="num text-[10px] uppercase tracking-[0.2em] text-ash-dim">Teams</p>
+              <p className="num text-xl text-chalk">{standings.length || '—'}</p>
+            </div>
+            <div>
+              <p className="num text-[10px] uppercase tracking-[0.2em] text-ash-dim">Leader</p>
+              <p className="num text-xl text-chalk">{standings[0]?.constructor.shortName ?? '—'}</p>
+            </div>
+            <div>
+              <p className="num text-[10px] uppercase tracking-[0.2em] text-ash-dim">Margin</p>
+              <p className="num text-xl text-chalk">
+                {standings.length > 1
+                  ? formatPoints((standings[0]?.points ?? 0) - (standings[1]?.points ?? 0))
+                  : '—'}
+              </p>
+            </div>
+          </>
         }
       />
 
-      {/* Constructor Points Chart Container */}
-      <div className="surface-panel corner-chamfer">
-        <div className="px-4 sm:px-6 py-3 border-b border-[var(--line)] bg-[#19191E] flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <BarChart3 className="w-4 h-4 text-[var(--accent)]" />
-            <h3 className="text-xs font-display font-black uppercase tracking-wider text-[var(--text)]">
-              Points distribution
-            </h3>
-          </div>
-        </div>
-        <div className="p-4 sm:p-6">
-          <ConstructorPointsChart standings={data.standings} />
-        </div>
-      </div>
+      <div className="shell space-y-6">
+        {constructors.isLoading ? <LoadingBlock label="Loading constructors" rows={6} /> : null}
+        {constructors.isError ? (
+          <Panel>
+            <StateBlock
+              tone="error"
+              title="Constructors unavailable"
+              message="The API could not reach the championship service."
+              action={<ActionButton onClick={() => void constructors.refetch()}>Retry</ActionButton>}
+            />
+          </Panel>
+        ) : null}
 
-      {/* Dense Standings Table */}
-      <div className="w-full overflow-x-auto surface-panel">
-        <table className="w-full text-left text-xs border-collapse min-w-[650px]">
-          <thead>
-            <tr className="border-b border-[var(--line)] bg-[var(--bg)] text-[var(--text-dim)] font-body uppercase tracking-wider">
-              <th className="px-3 py-3 w-14 text-center font-medium">Pos</th>
-              <th className="px-4 py-3 font-medium">Constructor</th>
-              <th className="px-4 py-3 font-medium">Country</th>
-              <th className="px-4 py-3 text-center w-24 font-medium">Wins</th>
-              <th className="px-4 py-3 text-right w-40 font-medium">Gap to Leader</th>
-              <th className="px-4 py-3 text-right w-24 font-medium">Points</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[var(--line)] text-[var(--text)] font-body">
-            {data.standings.map((item, index) => {
-              const teamColor = getTeamColor(item.constructor.id);
-              const isLeader = item.position === 1;
-              const gapToLeader = isLeader ? 'Leader' : `-${leaderPoints - item.points} pts`;
-              const relativePct = Math.round((item.points / leaderPoints) * 100);
+        {standings.length > 0 ? (
+          <>
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {standings.map((standing, index) => {
+                const teamDrivers = driversByTeam(standing.constructor.id);
+                const share = (standing.points / totalPoints) * 100;
+                return (
+                  <Reveal key={standing.constructor.id} delay={Math.min(index * 0.04, 0.24)}>
+                    <Panel className="panel-hover relative h-full overflow-hidden">
+                      <span
+                        className="absolute inset-y-0 left-0 w-[3px]"
+                        style={{ backgroundColor: standing.constructor.color }}
+                        aria-hidden
+                      />
+                      <div className="p-5 pl-6">
+                        <div className="flex items-start justify-between">
+                          <div>
+                            <p className="num text-[10px] uppercase tracking-[0.2em] text-ash-dim">
+                              P{standing.position} · {standing.constructor.nationality}
+                            </p>
+                            <p className="display-sm mt-3 text-[1.35rem] text-chalk">{standing.constructor.name}</p>
+                          </div>
+                          {index === 0 ? <Tag tone="live">Leads</Tag> : <Tag>{`-${formatPoints(leaderPoints - standing.points)}`}</Tag>}
+                        </div>
 
-              return (
-                <tr
-                  key={`constructor-row-${item.constructor.id}`}
-                  style={{ animationDelay: `${index * 20}ms` }}
-                  className="animate-row-reveal group hover:bg-[var(--line)]/30 transition-colors relative"
-                >
-                  {/* Position */}
-                  <td className="px-3 py-3 text-center font-display font-black text-xs text-[var(--text-dim)] tabular-nums">
-                    P{item.positionText}
-                  </td>
+                        <div className="mt-5 flex items-end justify-between">
+                          <div>
+                            <p className="num text-[10px] uppercase tracking-[0.18em] text-ash-dim">Points</p>
+                            <p className="num text-[28px] leading-none text-chalk">{formatPoints(standing.points)}</p>
+                          </div>
+                          <Sparkline values={standing.pointsHistory} color={standing.constructor.color} width={96} height={28} />
+                        </div>
 
-                  {/* Constructor Name with livery color bar */}
-                  <td className="px-4 py-3 relative">
-                    <div
-                      className="absolute left-0 top-0 bottom-0 w-[3px] group-hover:w-full transition-all duration-200 pointer-events-none"
-                      style={{ backgroundColor: teamColor }}
-                    />
-                    <span className="relative z-10 font-display font-bold text-xs text-[var(--text)] tracking-tight">
-                      {item.constructor.name}
-                    </span>
-                  </td>
+                        <div className="mt-4">
+                          <div className="mb-1.5 flex items-center justify-between">
+                            <span className="num text-[9px] uppercase tracking-[0.18em] text-ash-dim">Share of points</span>
+                            <span className="num text-[10px] text-ash">{share.toFixed(1)}%</span>
+                          </div>
+                          <BarMeter value={standing.points} max={leaderPoints} color={standing.constructor.color} height={3} />
+                        </div>
 
-                  {/* Country */}
-                  <td className="px-4 py-3 text-xs text-[var(--text-dim)]">
-                    {item.constructor.nationality}
-                  </td>
+                        <div className="mt-5 grid grid-cols-3 gap-2 border-t border-line/70 pt-3">
+                          {[
+                            ['Wins', standing.wins],
+                            ['Podiums', standing.podiums],
+                            ['Drivers', teamDrivers.length],
+                          ].map(([label, value]) => (
+                            <div key={label}>
+                              <p className="num text-[9px] uppercase tracking-[0.16em] text-ash-dim">{label}</p>
+                              <p className="num text-[13px] text-chalk">{value}</p>
+                            </div>
+                          ))}
+                        </div>
 
-                  {/* Wins */}
-                  <td className="px-4 py-3 text-center font-body text-xs tabular-nums">
-                    {item.wins > 0 ? (
-                      <span className="font-semibold text-[var(--text)]">
-                        {item.wins}
-                      </span>
-                    ) : (
-                      <span className="text-[var(--text-dim)]">0</span>
-                    )}
-                  </td>
-
-                  {/* Gap to Leader */}
-                  <td className="px-4 py-3 text-right">
-                    <div className="flex flex-col items-end gap-1">
-                      <span className="tabular-nums text-xs text-[var(--text)]">
-                        {gapToLeader}
-                      </span>
-                      <div className="h-1 w-20 bg-[var(--line)] overflow-hidden">
-                        <div
-                          className="h-full bg-[var(--accent)]"
-                          style={{ width: `${relativePct}%` }}
-                        />
+                        {teamDrivers.length > 0 ? (
+                          <div className="mt-4 space-y-1">
+                            {teamDrivers.map((driver) => (
+                              <div key={driver.driver.id} className="flex items-baseline justify-between">
+                                <span className="text-[12px] text-ash">{driver.driver.fullName}</span>
+                                <span className="num text-[11px] text-chalk">{formatPoints(driver.points)}</span>
+                              </div>
+                            ))}
+                          </div>
+                        ) : null}
                       </div>
-                    </div>
-                  </td>
+                    </Panel>
+                  </Reveal>
+                );
+              })}
+            </div>
 
-                  {/* Points */}
-                  <td className="px-4 py-3 text-right font-display font-bold text-xs text-[var(--text)] tabular-nums">
-                    {item.points}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+            <Panel>
+              <PanelHead index="TABLE" title="Constructor order" meta={`After round ${constructors.data?.round ?? '—'}`} />
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] border-collapse">
+                  <thead>
+                    <tr className="border-b border-line">
+                      {['Pos', 'Constructor', 'Nationality', 'Wins', 'Podiums', 'Gap', 'Points'].map((label, index) => (
+                        <th
+                          key={label}
+                          className={`num px-3 py-2.5 text-[10px] uppercase tracking-[0.16em] text-ash-dim ${
+                            index === 1 || index === 2 ? 'text-left' : 'text-right'
+                          }`}
+                        >
+                          {label}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {standings.map((standing) => (
+                      <tr key={standing.constructor.id} className="data-row border-b border-line/50">
+                        <td className="num px-3 py-3 text-right text-[12px] text-chalk">{standing.position}</td>
+                        <td className="px-3 py-3">
+                          <div className="flex items-center gap-2.5">
+                            <span className="inline-block h-4 w-[2px]" style={{ backgroundColor: standing.constructor.color }} aria-hidden />
+                            <span className="text-[13px] text-chalk">{standing.constructor.name}</span>
+                          </div>
+                        </td>
+                        <td className="px-3 py-3 text-[12px] text-ash-dim">{standing.constructor.nationality}</td>
+                        <td className="num px-3 py-3 text-right text-[12px] text-ash">{standing.wins}</td>
+                        <td className="num px-3 py-3 text-right text-[12px] text-ash">{standing.podiums}</td>
+                        <td className="num px-3 py-3 text-right text-[12px] text-ash">
+                          {standing.position === 1 ? '—' : `-${formatPoints(leaderPoints - standing.points)}`}
+                        </td>
+                        <td className="num px-3 py-3 text-right text-[13px] text-chalk">{formatPoints(standing.points)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Panel>
+          </>
+        ) : null}
       </div>
     </div>
   );

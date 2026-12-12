@@ -4,13 +4,31 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Pitlane · Formula 1 Standings &amp; Timing</title>
-    <meta name="description" content="Formula 1 World Championship standings, race schedule, and Grand Prix timing classification." />
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+    <meta name="theme-color" content="#08080a" />
+    <title>PitLane — 2026 Formula 1 Showroom</title>
+    <meta
+      name="description"
+      content="PitLane: an interactive 2026 Formula 1 showroom with a code-built car, live session timing, telemetry, championship tables and a prediction gateway ready for your model."
+    />
+    <meta property="og:title" content="PitLane — 2026 Formula 1 Showroom" />
+    <meta
+      property="og:description"
+      content="Interactive 3D car, live timing, telemetry and championship data for the 2026 Formula 1 season."
+    />
+    <meta property="og:type" content="website" />
   </head>
-  <body class="antialiased">
+  <body>
+    <noscript>
+      <div
+        style="padding: 2rem; font-family: system-ui; color: #f4f4f2; background: #08080a; min-height: 100vh"
+      >
+        <h1 style="font-size: 1.4rem; margin-bottom: 0.75rem">PitLane needs JavaScript</h1>
+        <p>
+          The interactive car and live timing require JavaScript. The data behind them is also available
+          directly from the API: <code>/api/health</code> and <code>/api/season/2026/calendar</code>.
+        </p>
+      </div>
+    </noscript>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

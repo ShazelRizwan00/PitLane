@@ -63,3 +63,15 @@ coverage/
 ehthumbs.db
 Thumbs.db
 Desktop.ini
+
+# PitLane API local database
+server/data/
+*.db
+*.db-wal
+*.db-shm
+
+# Local scratch
+.tmp/
+
+# Unoptimised source assets (the shipped GLBs live in public/models)
+art-source/

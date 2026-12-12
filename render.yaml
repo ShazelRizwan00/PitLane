@@ -1,0 +1,36 @@
+# Render blueprint — PitLane API (Fastify 5 + SQLite)
+#
+# One-click: Render dashboard → New → Blueprint → pick this repo. Then copy the
+# service URL into Vercel as VITE_API_BASE_URL (append /api) and set
+# CORS_ORIGIN below to the Vercel domain.
+services:
+  - type: web
+    name: pitlane-api
+    runtime: docker
+    plan: starter
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: PORT
+        value: "3001"
+      - key: SEASON
+        value: "2026"
+      # SQLite lives on a mounted disk so prediction snapshots survive deploys.
+      - key: DATABASE_URL
+        value: /data/pitlane.db
+      # Set this to the deployed frontend origin, e.g. https://pitlane.vercel.app
+      - key: CORS_ORIGIN
+        sync: false
+      # Optional: unlocks real-time OpenF1 polling (historical data needs no key).
+      - key: OPENF1_API_KEY
+        sync: false
+    disk:
+      name: pitlane-data
+      mountPath: /data
+      sizeGB: 1
