@@ -13,7 +13,8 @@
     "test": "vitest run",
     "audit:hero": "node scripts/hero-audit.mjs",
     "db:reset": "node -e \"require('node:fs').rmSync('server/data',{recursive:true,force:true})\"",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "model:check": "tsx scripts/model-check.ts"
   },
   "dependencies": {
     "@fastify/compress": "^8.0.1",

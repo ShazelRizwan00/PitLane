@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { PredictionTarget } from '@shared/prediction';
 import { SEASON, useCalendar, usePrediction } from '@/api/hooks';
 import { apiUrl } from '@/api/http';
@@ -38,12 +38,32 @@ export function PredictionsPage() {
   const entries = data?.prediction?.entries ?? [];
   const selectedRound = rounds.find((race) => race.round === round);
 
+  /**
+   * A connected model answers the race target only: the PitLane plan-3 model has no
+   * qualifying target and refuses it rather than inventing one. When a non-mock
+   * provider actually answers we stop offering the tab and fall back to the race
+   * forecast.
+   */
+  const modelConnected = Boolean(data?.prediction) && data?.provider.isMock === false;
+  const raceOnly = modelConnected && target !== 'race';
+
+  useEffect(() => {
+    if (raceOnly) setTarget('race');
+  }, [raceOnly]);
+
+  const positionLabel = (value: number): string =>
+    Number.isInteger(value) ? String(value) : value.toFixed(1);
+
   return (
     <div className="pb-24">
       <PageIntro
         eyebrow={`${SEASON} · Prediction gateway`}
         title="What the model thinks happens next"
-        description="The PitLane API asks a prediction provider for a race forecast and stores every answer. Today that provider is a transparent baseline heuristic. Connect your model and the interface does not change."
+        description={
+          modelConnected
+            ? 'A connected model scores this round and the API stores every answer. The order and the notes below are the model\u2019s own: read its caveats before reading its numbers.'
+            : 'The PitLane API asks a prediction provider for a race forecast and stores every answer. Today that provider is a transparent baseline heuristic. Connect your model and the interface does not change.'
+        }
         meta={
           <>
             {data?.provider.isMock ? <Tag color="#ffb454">Baseline heuristic</Tag> : null}
@@ -83,9 +103,14 @@ export function PredictionsPage() {
               onChange={setTarget}
               options={[
                 { value: 'race', label: 'Race' },
-                { value: 'qualifying', label: 'Qualifying' },
+                ...(modelConnected ? [] : [{ value: 'qualifying' as const, label: 'Qualifying' }]),
               ]}
             />
+            {modelConnected ? (
+              <p className="num max-w-[260px] text-[10px] leading-relaxed tracking-[0.14em] text-ash-dim uppercase">
+                Race forecast only · the connected model has no qualifying target
+              </p>
+            ) : null}
           </div>
 
           <div className="flex items-center gap-3">
@@ -208,7 +233,7 @@ PREDICTION_MODEL_VERSION=my-model-1.0.0`}
                       {entries.map((entry) => (
                         <tr key={entry.driverId} className="data-row border-b border-line/50">
                           <td className="num px-3 py-2.5 text-right text-[12px] text-ash-dim">
-                            {entry.expectedPosition}
+                            {positionLabel(entry.expectedPosition)}
                           </td>
                           <td className="px-3 py-2.5">
                             <div className="flex items-center gap-2.5">

@@ -47,6 +47,7 @@ npm run build        # typecheck + production build
 npm run start:api    # API for a Node host
 npm run typecheck    # web + server
 npm test             # vitest
+npm run model:check  # smoke-test the configured prediction model (PREDICTION_API_URL)
 npm run db:reset     # delete the local SQLite directory
 ```
 
@@ -165,13 +166,41 @@ contract. In short:
 PREDICTION_PROVIDER=http
 PREDICTION_API_URL=https://your-model.example.com/predict
 PREDICTION_API_TOKEN=...
-PREDICTION_MODEL_VERSION=my-model-1.0.0
+PREDICTION_MODEL_VERSION=my-model-1.0.0   # labels the baseline only
+PREDICTION_TIMEOUT_MS=60000
 ```
 
 The API builds a `PredictionRequest`, POSTs it with a bearer token, validates the
 `PredictionResult` with zod, stores the snapshot in SQLite, and serves it to the
 UI. With no endpoint configured, the built-in deterministic baseline runs and is
 labelled `BASELINE HEURISTIC` everywhere it appears.
+
+**The reference model** is the frozen PitLane plan-3 pre-race predictor from the
+sibling repository `F1-race-predictor` (`serve/`). It answers this contract
+directly, ships as a Render Docker service, and is wired in with environment
+variables only — no UI changes:
+
+```bash
+# the model, in F1-race-predictor/
+python -m serve.api --port 8100 --token devtoken
+
+# this API, server/.env — mock stays the default for a fresh clone
+PREDICTION_PROVIDER=http
+PREDICTION_API_URL=http://127.0.0.1:8100/predict
+PREDICTION_API_TOKEN=devtoken
+PREDICTION_TIMEOUT_MS=60000
+
+# is the model alive and contract-compliant? (no database, no Fastify)
+npm run model:check
+```
+
+It serves the **race target only** — the model has no qualifying model, so
+`target=qualifying` answers `422` and the page hides that toggle while a
+connected provider answers. Its numbers are the model's own (win, podium, points
+probabilities, expected position and points, and a confidence defined as
+`1 − normalised entropy` of the simulated position distribution), and its
+caveats travel to the interface in `notes`. Mapping table and deployment steps:
+`F1-race-predictor/serve/README.md`.
 
 ## Deployment
 
@@ -210,6 +239,10 @@ extra asset pipeline.
    On Render's **free** plan a disk cannot be mounted: delete the `disk:` block
    and set `DATABASE_URL=/tmp/pitlane.db`, accepting that snapshots are rebuilt
    after each spin-down and the UI labels the data as served stale.
+   To serve real predictions, also set `PREDICTION_PROVIDER=http`,
+   `PREDICTION_API_URL` (the model service's `/predict`), `PREDICTION_API_TOKEN` and
+   `PREDICTION_TIMEOUT_MS=60000` on this service — the model itself deploys as its
+   own Render Docker service from the sibling repo's `render.yaml`.
 3. **Anywhere else**: `docker build -t pitlane-api .` then
    `docker run -p 3001:3001 -v pitlane-data:/data -e CORS_ORIGIN=https://your-app.vercel.app pitlane-api`.
    Without Docker: `npm ci && CORS_ORIGIN=… npm run start:api` (Node 20+). Koyeb's
@@ -238,6 +271,9 @@ The ones that matter most:
 | `DATABASE_URL` | api | SQLite path |
 | `OPENF1_API_KEY` | api | Unlocks real-time OpenF1 polling |
 | `PREDICTION_PROVIDER` | api | `mock` or `http` |
+| `PREDICTION_API_URL` | api | Model endpoint (the plan-3 service's `/predict`) |
+| `PREDICTION_API_TOKEN` | api | Bearer token sent to the model |
+| `PREDICTION_TIMEOUT_MS` | api | Up to `60000`; a cold-started container needs the headroom |
 
 ## Project layout
 

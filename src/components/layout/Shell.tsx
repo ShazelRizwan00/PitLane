@@ -171,8 +171,8 @@ export function Footer() {
             <p className="mt-6 max-w-md text-[12px] leading-relaxed text-ash">
               Timing and classifications from the free <span className="text-chalk">Jolpica</span> and{' '}
               <span className="text-chalk">OpenF1</span> APIs, normalised and cached by the PitLane API.
-              Nothing on this page is fabricated. Prediction numbers are a labelled baseline until a
-              real model is connected.
+              Nothing on this page is fabricated. Prediction numbers are labelled — baseline
+              heuristic, or the connected model's own with its caveats attached.
             </p>
           </div>
 

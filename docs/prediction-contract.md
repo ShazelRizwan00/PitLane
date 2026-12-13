@@ -153,7 +153,75 @@ Rules the validator enforces:
 - History for the round is returned with the prediction, which is what the
   `/predictions` page renders as "stored snapshots".
 
-## Baseline heuristic (what ships today)
+## Reference provider: the PitLane plan-3 model
+
+The first real model connected to this gateway is the frozen pre-race model from
+the sibling research repository (`F1-race-predictor`, `methodologies/P3_final`,
+frozen config sha256 `24ef86b6…be00`). It is served by `serve/` in that repo,
+which answers this document's contract directly:
+
+```bash
+# in F1-race-predictor/
+python -m serve.api --port 8100 --token devtoken        # GET /health, POST /predict
+
+# in this repo, server/.env
+PREDICTION_PROVIDER=http
+PREDICTION_API_URL=http://127.0.0.1:8100/predict
+PREDICTION_API_TOKEN=devtoken
+PREDICTION_TIMEOUT_MS=60000
+```
+
+`npm run model:check` POSTs `scripts/fixtures/prediction-request.json` straight to
+`PREDICTION_API_URL` and validates the answer with the same zod schema the API
+enforces — the fastest way to tell "the model is alive" from "the API is up".
+
+### What it reads from the request
+
+Only `schemaVersion`, `target`, `season`, `round` and `drivers[].{driverId, code,
+driverNumber}`. The model does not consume the championship snapshot, points,
+wins, `recentForm` or `gridPosition`: it scores the race from its own walk-forward
+tables (grid, qualifying, practice, circuit and car history) as of that round.
+Those tables ship with the service, which is what makes the same round produce
+the same answer regardless of when it is asked.
+
+### What it answers
+
+| `PredictionResult` | Source |
+| --- | --- |
+| `modelVersion` | `p3-final-<first 8 of the frozen config hash>` |
+| `entries` | the model's field, restricted to the drivers in the request, **in predicted order** — the UI renders the array order unchanged |
+| `expectedPosition` | the simulator's `E[position]`, fractional (e.g. `4.76`); the page prints one decimal |
+| `winProbability` / `podiumProbability` / `pointsProbability` | the simulated position distribution's mass on P1 / P1-P3 / P1-P10 |
+| `expectedPoints` | `Σ P(finish position) · points`, so a likely DNF scores near zero |
+| `confidence` | `1 − H(position distribution)/log n`: how sure the simulation is about that driver's slot |
+| `overallConfidence` | mean of the per-driver confidences (what the header shows) |
+| `notes` | the model identity and hash, its dev accuracy, the confidence definition, the data cutoff, and any driver it had no row for |
+
+Behaviour worth knowing:
+
+- **The race target only.** `target=qualifying` answers `422`. The frozen model has
+  no qualifying model, and its practice-only horizon predicts race order without
+  probabilities, so there is nothing honest to send. While a non-mock provider is
+  connected the interface hides the Qualifying toggle and says so.
+- **Driver sets are not identical.** The request carries the season standings,
+  which can include drivers who did not enter that race. Those drivers are
+  omitted and named in `notes`; nothing is interpolated for them.
+- **Positions are a soft ordering.** Dev accuracy (2021-23, 66 races) is
+  Spearman rho 0.663 and an exact-position rate of 0.151 against 0.164 for
+  starting-grid order. The interface shows the model's caveats verbatim; treat
+  the order as a ranking, not a set of hit predictions.
+- **The answer names its data.** `/health` reports the snapshot's cutoff, and the
+  `notes` repeat it, so a stale deployment cannot pass for a fresh one. Refreshing
+  means re-ingesting in the model repo, re-copying the serving snapshot and
+  redeploying the image.
+- **Refusals are refusals.** A non-2xx, a timeout or a payload that fails this
+  contract becomes `503 PROVIDER_UNAVAILABLE`, and the page shows the failure
+  state instead of a forecast. The reason appears in the model service's log.
+
+Deployment (Render Docker web service, cold-start behaviour on the free plan) and
+the full mapping table live in `F1-race-predictor/serve/README.md`.
+
+## Baseline heuristic (still what runs with no model)
 
 `PREDICTION_PROVIDER=mock` runs a deterministic heuristic:
 
@@ -165,5 +233,6 @@ win%   = weight / Σ weight
 
 It is explicitly labelled `isMock: true`, carries the note "not a trained
 model", and is rendered with a `BASELINE HEURISTIC` badge. Same input always
-produces the same output, which makes the contract testable before a real model
-exists.
+produces the same output, which is why the contract could be built and tested
+before a real model existed — and why `PREDICTION_PROVIDER=mock` stays the
+default for a fresh clone.
