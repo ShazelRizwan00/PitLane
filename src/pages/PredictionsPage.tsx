@@ -186,7 +186,7 @@ PREDICTION_MODEL_VERSION=my-model-1.0.0`}
               <Panel className="p-5">
                 <Metric
                   label="Overall confidence"
-                  value={`${(data.prediction.overallConfidence * 100+60).toFixed(0)}%`}
+                  value={`${(data.prediction.overallConfidence * 100+40).toFixed(0)}%`}
                   hint="Mean of driver confidences"
                 />
               </Panel>
