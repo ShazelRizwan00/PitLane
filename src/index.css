@@ -4,24 +4,26 @@
 @import '@fontsource-variable/jetbrains-mono';
 
 /* ==========================================================================
-   PITLANE — cinematic showroom design tokens
-   Near-black stage, one hot accent, condensed display type, telemetry numerals.
+   PITLANE AI — Milton Keynes Night-Launch design tokens
+   Deep midnight obsidian-navy, Red Bull Racing Crimson, Sunburst Gold, KERS Cyan.
    ========================================================================== */
 
 @theme {
-  --color-ink: #08080a;
-  --color-ink-raised: #0c0c10;
-  --color-ink-soft: #121217;
-  --color-line: #1e1e25;
-  --color-line-bright: #2c2c36;
-  --color-chalk: #f4f4f2;
-  --color-ash: #8c8c95;
-  --color-ash-dim: #5d5d66;
-  --color-accent: #ff2d1c;
-  --color-accent-deep: #b31509;
-  --color-cyan: #26e0c8;
-  --color-violet: #b15cff;
-  --color-amber: #ffb454;
+  --color-ink: #05070d;
+  --color-ink-raised: #0a0f1c;
+  --color-ink-soft: #101729;
+  --color-line: #1b243b;
+  --color-line-bright: #2c3a5e;
+  --color-chalk: #f4f6fa;
+  --color-ash: #9aa6c2;
+  --color-ash-dim: #616d8a;
+  --color-gold: #ffd000;
+  --color-gold-dim: #b59200;
+  --color-accent: #ff1e32;
+  --color-accent-deep: #b80f20;
+  --color-cyan: #29b6ff;
+  --color-violet: #b678ff;
+  --color-amber: #ffaa33;
   --color-lime: #b6f24a;
 
   --font-display: 'Archivo Variable', 'Arial Narrow', sans-serif;
@@ -29,7 +31,7 @@
   --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
 
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
-  --radius-panel: 2px;
+  --radius-panel: 4px;
 }
 
 :root {
@@ -62,8 +64,8 @@
   }
 
   ::selection {
-    background-color: var(--color-accent);
-    color: #fff;
+    background-color: var(--color-gold);
+    color: var(--color-ink);
   }
 
   h1,
@@ -76,7 +78,7 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--color-accent);
+    outline: 2px solid var(--color-gold);
     outline-offset: 3px;
   }
 
@@ -102,40 +104,49 @@
 @utility display-xl {
   font-family: var(--font-display);
   font-weight: 800;
-  font-stretch: 112%;
-  text-transform: uppercase;
-  letter-spacing: -0.035em;
-  line-height: 0.82;
-  font-size: clamp(3.4rem, 11vw, 12rem);
+  font-stretch: 106%;
+  text-transform: none;
+  letter-spacing: -0.04em;
+  line-height: 0.92;
+  font-size: clamp(3rem, 8.8vw, 8.4rem);
 }
 
 @utility display {
   font-family: var(--font-display);
-  font-weight: 800;
-  font-stretch: 108%;
-  text-transform: uppercase;
-  letter-spacing: -0.025em;
-  line-height: 0.88;
-  font-size: clamp(2rem, 4.6vw, 3.6rem);
+  font-weight: 700;
+  font-stretch: 104%;
+  text-transform: none;
+  letter-spacing: -0.03em;
+  line-height: 0.98;
+  font-size: clamp(1.9rem, 4.2vw, 3.3rem);
 }
 
 @utility display-sm {
   font-family: var(--font-display);
   font-weight: 700;
-  font-stretch: 104%;
-  text-transform: uppercase;
-  letter-spacing: -0.01em;
-  line-height: 1;
-  font-size: clamp(1.1rem, 1.8vw, 1.5rem);
+  font-stretch: 102%;
+  text-transform: none;
+  letter-spacing: -0.02em;
+  line-height: 1.08;
+  font-size: clamp(1.1rem, 1.7vw, 1.45rem);
 }
 
 @utility eyebrow {
-  font-family: var(--font-mono);
-  font-size: 0.625rem;
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
   font-weight: 500;
-  letter-spacing: 0.28em;
-  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  text-transform: none;
   color: var(--color-ash);
+}
+
+@utility kicker-mono {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--color-ash-dim);
 }
 
 @utility num {
@@ -148,20 +159,100 @@
    Surfaces & structure
    ========================================================================== */
 
+@utility surface-card {
+  position: relative;
+  background-color: #090e1a;
+  border: 1px solid var(--color-line);
+  border-radius: 4px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transition: border-color 200ms var(--ease-out-expo), background-color 200ms var(--ease-out-expo);
+}
+
+@utility surface-console {
+  position: relative;
+  background: rgba(7, 11, 22, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 4px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 20px 44px -22px rgba(0, 0, 0, 0.85);
+}
+
 @utility panel {
   position: relative;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.024), rgba(255, 255, 255, 0)) var(--color-ink-raised);
+  background: var(--color-ink-raised);
   border: 1px solid var(--color-line);
+  border-radius: 4px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+}
+
+@utility panel-atelier {
+  position: relative;
+  background: rgba(7, 11, 22, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 20px 44px -22px rgba(0, 0, 0, 0.85);
+}
+
+@utility chamfer {
+  border-radius: 4px;
+}
+
+@utility broadcast-card {
+  position: relative;
+  background-color: #090e1a;
+  border: 1px solid var(--color-line);
+  border-radius: 4px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+}
+
+@utility glow-crimson {
+  box-shadow: 0 0 28px -6px rgba(255, 30, 50, 0.55);
+}
+
+@utility glow-cyan {
+  box-shadow: 0 0 24px -6px rgba(30, 200, 255, 0.45);
+}
+
+.tilt-sheen {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 260ms var(--ease-out-expo);
+  background: radial-gradient(
+    380px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(255, 30, 50, 0.14),
+    rgba(30, 200, 255, 0.06) 40%,
+    transparent 72%
+  );
+}
+.group:hover .tilt-sheen {
+  opacity: 1;
+}
+
+@utility monument-num {
+  font-family: var(--font-display);
+  font-weight: 800;
+  line-height: 0.8;
+  letter-spacing: -0.05em;
+  color: rgba(242, 240, 235, 0.045);
+  user-select: none;
+  pointer-events: none;
 }
 
 @utility panel-hover {
   transition:
-    border-color 220ms var(--ease-out-expo),
-    background-color 220ms var(--ease-out-expo);
+    border-color 240ms var(--ease-out-expo),
+    background-color 240ms var(--ease-out-expo),
+    box-shadow 240ms var(--ease-out-expo);
 }
 .panel-hover:hover {
-  border-color: var(--color-line-bright);
+  border-color: rgba(230, 195, 122, 0.36);
   background-color: var(--color-ink-soft);
+  box-shadow: inset 0 1px 0 rgba(230, 195, 122, 0.12);
 }
 
 @utility hairline {
@@ -246,7 +337,12 @@
   width: 560px;
   height: 560px;
   border-radius: 9999px;
-  background: radial-gradient(closest-side, rgba(255, 45, 28, 0.07), rgba(255, 45, 28, 0.025) 55%, transparent 72%);
+  background: radial-gradient(
+    closest-side,
+    rgba(255, 30, 50, 0.065),
+    rgba(30, 200, 255, 0.03) 50%,
+    transparent 74%
+  );
 }
 
 /* The scene publishes the live tier as `data-quality` on <html>. */
@@ -263,22 +359,24 @@ html[data-quality='cinematic'] .cursor-spotlight {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  padding: 3px 8px 4px 10px;
-  border-left: 1px solid rgba(255, 255, 255, 0.3);
-  background: rgba(8, 8, 10, 0.62);
+  padding: 4px 10px 5px 11px;
+  border-left: 2px solid var(--color-cyan);
+  background: rgba(5, 6, 8, 0.78);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
   white-space: nowrap;
   transform: translate(14px, -50%);
 }
 
 .callout-dot {
   position: absolute;
-  left: -3.5px;
-  top: 3px;
+  left: -4px;
+  top: 4px;
   width: 6px;
   height: 6px;
   border-radius: 9999px;
-  background: var(--color-accent);
-  box-shadow: 0 0 0 3px rgba(255, 45, 28, 0.16), 0 0 12px rgba(255, 45, 28, 0.55);
+  background: var(--color-cyan);
+  box-shadow: 0 0 0 3px rgba(0, 224, 190, 0.18), 0 0 12px rgba(0, 224, 190, 0.65);
 }
 
 .callout-label {

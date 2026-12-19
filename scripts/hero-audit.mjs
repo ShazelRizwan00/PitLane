@@ -208,19 +208,19 @@ async function runDesktop(browser) {
   check('console is clean', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | ') || 'none');
   check('no page errors', pageErrors.length === 0, pageErrors.slice(0, 3).join(' | ') || 'none');
   check('GLB path taken', diag.car === 'glb', diag.car);
-  check('desktop fetched f1.glb', glbRequests.includes('f1.glb'), glbRequests.join(', ') || 'none');
-  check('model is the 2026 W17', String(diag.info?.model ?? '').includes('W17'), diag.info?.model);
+  check('desktop fetched rb22.glb', glbRequests.includes('rb22.glb'), glbRequests.join(', ') || 'none');
+  check('model is the 2026 RB22', String(diag.info?.model ?? '').includes('RB22'), diag.info?.model);
   check('LOD is desktop', diag.info?.lod === 'desktop', diag.info?.lod);
   check(
     'desktop triangle count',
-    Number(diag.info?.triangles) > 200_000,
+    Number(diag.info?.triangles) > 80_000,
     `${diag.info?.triangles} tris`
   );
   const length = Number(diag.info?.size?.z ?? 0);
   check('car length ≈ 5.6 m', length > 5.2 && length < 6.0, `${length} m`);
   check('nose direction resolved', typeof diag.info?.frontAtPlusZ === 'boolean', `frontAtPlusZ=${diag.info?.frontAtPlusZ}`);
   check('quality tier reported', diag.quality === 'cinematic', diag.quality);
-  check('pixel ratio honours the cinematic cap', (diag.stats?.dpr ?? 9) <= 1.5, `dpr ${diag.stats?.dpr}`);
+  check('pixel ratio honours the cinematic cap', (diag.stats?.dpr ?? 9) <= 1.25, `dpr ${diag.stats?.dpr}`);
   const chapterProgress = Number(diag.cam?.p ?? -1);
   check(
     'scroll progress is reported to the rig',
@@ -230,8 +230,8 @@ async function runDesktop(browser) {
   const camDistance = Array.isArray(diag.cam?.cam) ? Math.hypot(...diag.cam.cam) : 0;
   check('camera sits at a studio distance', camDistance > 6 && camDistance < 26, `|cam|=${camDistance.toFixed(1)} m`);
   check('no horizontal overflow', diag.overflow <= 0, `${diag.overflow}px`);
-  check('copy names the W17', /2026 mercedes/i.test(diag.body), 'hero copy');
-  check('attribution present', /cc by 4.0/i.test(diag.body) && /dave love/i.test(diag.body), 'credit in footer + hero');
+  check('copy names the RB22', /2026.*rb22|red bull/i.test(diag.body), 'hero copy');
+  check('attribution present', /2026 oracle red bull racing rb22/i.test(diag.body), 'credit in footer + hero');
   check('no RB16B references', !/RB16B/i.test(diag.body), 'copy check');
 
   const files = [];
@@ -263,7 +263,7 @@ async function runDrawCalls(browser) {
   check('quality override honoured', diag.quality === 'reduced', diag.quality);
   check('reduced tier renders at pixel ratio 1', (diag.stats?.dpr ?? 9) <= 1, `dpr ${diag.stats?.dpr}`);
   check('draw calls ≤ 140', peak.calls > 0 && peak.calls <= 140, `${peak.calls} calls`);
-  check('triangles drawn', peak.triangles > 200_000, `${peak.triangles.toLocaleString('en-GB')} tris`);
+  check('triangles drawn', peak.triangles > 80_000, `${peak.triangles.toLocaleString('en-GB')} tris`);
   await page.close();
 }
 
@@ -279,7 +279,7 @@ async function runGovernor(browser) {
   await waitForSettled(page).catch(() => undefined);
   const diag = await readDiagnostics(page);
   const tier = diag.quality;
-  const caps = { cinematic: 1.5, standard: 1.25, reduced: 1, 'reduced-motion': 1 };
+  const caps = { cinematic: 1.25, standard: 1, reduced: 1, 'reduced-motion': 1 };
 
   check('console is clean', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | ') || 'none');
   check('no page errors', pageErrors.length === 0, pageErrors.slice(0, 3).join(' | ') || 'none');
@@ -316,7 +316,7 @@ async function runMobile(browser) {
   const diag = await readDiagnostics(page);
   check('console is clean', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' | ') || 'none');
   check('no page errors', pageErrors.length === 0, pageErrors.slice(0, 3).join(' | ') || 'none');
-  check('mobile fetched f1-mobile.glb', glbRequests.includes('f1-mobile.glb'), glbRequests.join(', ') || 'none');
+  check('mobile fetched rb22-mobile.glb', glbRequests.includes('rb22-mobile.glb'), glbRequests.join(', ') || 'none');
   check('LOD is mobile', diag.info?.lod === 'mobile', diag.info?.lod);
   check(
     'mobile triangle budget ≤ 90k',

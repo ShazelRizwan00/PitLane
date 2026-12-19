@@ -32,9 +32,8 @@ describe('carModelPath', () => {
 });
 
 describe('CAR_MODEL_CREDIT', () => {
-  it('carries the CC BY 4.0 attribution for the shipped W17', () => {
-    expect(CAR_MODEL_CREDIT.title).toContain('W17');
-    expect(CAR_MODEL_CREDIT.license).toBe('CC BY 4.0');
-    expect(CAR_MODEL_CREDIT.source).toContain('sketchfab.com');
+  it('carries the metadata for the featured 2026 RB22', () => {
+    expect(CAR_MODEL_CREDIT.title).toContain('RB22');
+    expect(CAR_MODEL_CREDIT.author).toBeTruthy();
   });
 });

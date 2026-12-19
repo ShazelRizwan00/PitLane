@@ -1,12 +1,15 @@
-import { Component, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { ContactShadows, useGLTF } from '@react-three/drei';
+import { ContactShadows } from '@react-three/drei';
 import { useMotionValueEvent, type MotionValue } from 'motion/react';
 import * as THREE from 'three';
 import { CarCallouts, type CalloutDatum } from '@/components/hero/CarCallouts';
+import { GlbCar, SceneErrorBoundary } from './carAsset';
 import { F1Car } from './F1Car';
-import { createPoolTexture, DEFAULT_LIVERY, type LiverySpec } from './livery';
-import { CAR_MODEL_CREDIT, carModelPath, resolveCarLod, type CarModelState } from './modelMode';
+import { LaserScanPlane } from './LaserScanPlane';
+import { WindTunnelEffect } from './WindTunnelEffect';
+import { DEFAULT_LIVERY, type LiverySpec } from './livery';
+import { carPathFor, resolveCarLod, type CarModelState } from './modelMode';
 import {
   FPS_WINDOW_MS,
   governorStep,
@@ -21,41 +24,36 @@ import {
   type StageStats,
   type TierSettings,
 } from './quality';
+import { ReflectiveFloor } from './ReflectiveFloor';
 import { ScenePost } from './ScenePost';
 import { StudioEnvironment } from './StudioEnvironment';
+import { VolumetricBeams, type BeamSpec } from './VolumetricBeams';
 
-/* -------------------------------------------------------------------------- */
-/* Camera path                                                                */
-/* -------------------------------------------------------------------------- */
+export type HeroCameraPreset = 'scroll' | 'establishing' | 'nose' | 'cockpit' | 'rear' | 'overhead';
 
 interface Keyframe {
   position: [number, number, number];
   target: [number, number, number];
 }
 
-/** The pose the scroll journey starts and ends at. */
-const HOME_POSE: Keyframe = { position: [4.6, 2.1, 9.4], target: [-0.6, 0.55, 0.2] };
+const HOME_POSE: Keyframe = { position: [4.8, 2.0, 9.4], target: [-0.5, 0.52, 0.2] };
+const WIDE_POSE: Keyframe = { position: [7.8, 3.5, 16.0], target: [-0.5, 0.5, 0.2] };
 
-/**
- * Where the dolly-in starts: the same angle, further out and a little higher.
- * The reveal is a straight push along the home vector, so nothing whips.
- */
-const WIDE_POSE: Keyframe = { position: [7.8, 3.6, 16.2], target: [-0.6, 0.5, 0.2] };
-
-/**
- * Camera journey: the target sits slightly towards the car's nose so the body
- * renders in the right two thirds of the frame, leaving the left column for
- * type. Every pose keeps ≥8.5 m between camera and target — the W17 is 5.6 m
- * long, so anything closer crops the wings and reads as a mistake rather than a
- * close-up.
- */
 const PATH: Keyframe[] = [
-  { position: [4.6, 2.1, 9.4], target: [-0.6, 0.55, 0.2] },
-  { position: [5.6, 2.3, 10.2], target: [0.3, 0.5, 1.5] },
-  { position: [8.6, 2.6, 3.6], target: [0, 0.6, 0.2] },
-  { position: [7.2, 2.9, -8.8], target: [0, 0.75, -1.2] },
-  { position: [6.6, 3.1, 10.8], target: [-0.6, 0.55, 0] },
+  { position: [4.8, 2.0, 9.4], target: [-0.5, 0.52, 0.2] },
+  { position: [5.4, 2.15, 9.8], target: [0.25, 0.52, 1.35] },
+  { position: [8.4, 2.55, 3.4], target: [0, 0.6, 0.2] },
+  { position: [7.1, 2.85, -8.6], target: [0, 0.72, -1.1] },
+  { position: [6.4, 3.0, 10.6], target: [-0.5, 0.55, 0] },
 ];
+
+const PRESET_POSES: Record<Exclude<HeroCameraPreset, 'scroll'>, Keyframe> = {
+  establishing: { position: [4.8, 2.0, 9.4], target: [-0.5, 0.52, 0.2] },
+  nose: { position: [3.2, 1.32, 6.8], target: [0.0, 0.42, 1.8] },
+  cockpit: { position: [5.5, 2.32, 3.1], target: [0.0, 0.72, 0.22] },
+  rear: { position: [-5.8, 2.15, -7.8], target: [0.0, 0.66, -1.15] },
+  overhead: { position: [0.25, 8.6, 1.6], target: [0, 0.4, 0] },
+};
 
 const smoothstep = (t: number): number => t * t * (3 - 2 * t);
 const clamp01 = (t: number): number => Math.min(1, Math.max(0, t));
@@ -80,10 +78,6 @@ function samplePath(progress: number, outPosition: THREE.Vector3, outTarget: THR
   );
 }
 
-/**
- * Reused every frame. Allocating vectors inside `useFrame` is what makes an
- * always-on loop cost more than it looks like it should.
- */
 const SCRATCH = {
   aim: new THREE.Vector3(),
   offset: new THREE.Vector3(),
@@ -91,32 +85,19 @@ const SCRATCH = {
   spherical: new THREE.Spherical(),
 };
 
-/** Seconds of no input before the stage starts its museum turntable. */
 const TURNTABLE_DELAY = 8;
-
-/**
- * How long the turntable drifts before it parks. A permanently rotating camera
- * would keep the render loop alive forever; a bounded slow orbit is the same
- * gesture and lets the stage fall back to zero cost.
- */
 const TURNTABLE_RUN_MS = 12_000;
-
-/** Camera distance under which the rig counts as arrived. */
 const SETTLE_EPSILON = 0.004;
-
-/* -------------------------------------------------------------------------- */
-/* Rig: damped orbit blended with the scroll journey and the dolly-in reveal   */
-/* -------------------------------------------------------------------------- */
 
 interface RigProps {
   progress: MotionValue<number>;
   settings: TierSettings;
   reducedMotion: boolean;
-  /** True once the preloader has handed over. Starts the dolly-in. */
   intro: boolean;
+  cameraPreset: HeroCameraPreset;
 }
 
-function Rig({ progress, settings, reducedMotion, intro }: RigProps) {
+function Rig({ progress, settings, reducedMotion, intro, cameraPreset }: RigProps) {
   const { camera, gl, invalidate } = useThree();
   const scrollRef = useRef(0);
   const dragging = useRef(false);
@@ -149,11 +130,13 @@ function Rig({ progress, settings, reducedMotion, intro }: RigProps) {
     }
   }, [intro, invalidate]);
 
-  /**
-   * The turntable is armed on a wall clock, not on frames: in demand mode there
-   * are no frames to count while the stage is idle, so the timer is the only
-   * thing that can wake it up.
-   */
+  useEffect(() => {
+    if (cameraPreset !== 'scroll') {
+      orbitTarget.current = { azimuth: 0.14, polar: 0.04, zoom: 1 };
+    }
+    invalidate();
+  }, [cameraPreset, invalidate]);
+
   const armTurntable = useCallback(() => {
     if (idleTimer.current !== null) window.clearTimeout(idleTimer.current);
     if (runTimer.current !== null) window.clearTimeout(runTimer.current);
@@ -208,13 +191,13 @@ function Rig({ progress, settings, reducedMotion, intro }: RigProps) {
       lastPointer.current = { x: event.clientX, y: event.clientY };
       orbitTarget.current.azimuth = THREE.MathUtils.clamp(
         orbitTarget.current.azimuth - dx * 0.006,
-        -1.25,
-        1.25
+        -1.35,
+        1.35
       );
       orbitTarget.current.polar = THREE.MathUtils.clamp(
         orbitTarget.current.polar + dy * 0.004,
-        -0.32,
-        0.5
+        -0.3,
+        0.48
       );
       armTurntable();
       invalidate();
@@ -237,9 +220,7 @@ function Rig({ progress, settings, reducedMotion, intro }: RigProps) {
       invalidate();
     };
 
-    const onKey = () => {
-      armTurntable();
-    };
+    const onKey = () => armTurntable();
 
     element.addEventListener('pointerdown', onPointerDown);
     element.addEventListener('pointermove', onPointerMove);
@@ -259,8 +240,6 @@ function Rig({ progress, settings, reducedMotion, intro }: RigProps) {
   }, [gl, armTurntable, invalidate]);
 
   useFrame((state, delta) => {
-    // Frame-rate independent damping. Capping dt too low makes the camera crawl
-    // on slow devices (and after a long scroll jump), so allow up to 250ms.
     const dt = Math.min(delta, 0.25);
     const damping = 1 - Math.exp(-dt * 3.4);
     const now = performance.now();
@@ -270,11 +249,16 @@ function Rig({ progress, settings, reducedMotion, intro }: RigProps) {
       orbitTarget.current = { azimuth: 0.32, polar: 0.06, zoom: 1 };
       reveal.current = 1;
     } else if (armed.current && reveal.current < 1) {
-      // ~1.5 s push-in from the wide pose to the home pose.
       reveal.current = clamp01(reveal.current + dt / 1.5);
     }
 
-    samplePath(scrollRef.current, desiredPosition.current, desiredTarget.current);
+    if (cameraPreset === 'scroll') {
+      samplePath(scrollRef.current, desiredPosition.current, desiredTarget.current);
+    } else {
+      const pose = PRESET_POSES[cameraPreset];
+      desiredPosition.current.set(...pose.position);
+      desiredTarget.current.set(...pose.target);
+    }
 
     const eased = smoothstep(reveal.current);
     desiredPosition.current.set(
@@ -297,14 +281,8 @@ function Rig({ progress, settings, reducedMotion, intro }: RigProps) {
     orbitState.polar += (orbitGoal.polar - orbitState.polar) * damping;
     orbitState.zoom += (orbitGoal.zoom - orbitState.zoom) * damping;
 
-    // Museum turntable: after the visitor has been still for a while the stage
-    // takes over and drifts around the car, then hands control back instantly
-    // on any input. No idle sine term — a permanently animating camera could
-    // never stop rendering.
     if (turntableOn.current && !dragging.current) turntable.current += dt * 0.055;
 
-    // Portrait viewports have a much narrower horizontal field of view, so pull
-    // the camera back instead of cropping the car, and aim closer to centre.
     const aspect = state.size.width / Math.max(1, state.size.height);
     const portrait = aspect < 1;
     const framingBoost = portrait ? Math.min(2.4, (1 / aspect) ** 0.8) : 1;
@@ -313,23 +291,25 @@ function Rig({ progress, settings, reducedMotion, intro }: RigProps) {
 
     const offset = SCRATCH.offset.subVectors(positionRef.current, targetRef.current);
     const spherical = SCRATCH.spherical.setFromVector3(offset);
-    // Portrait keeps a flatter, more frontal angle: with a narrow field of view
-    // a strong side angle foreshortens the car into an unreadable profile.
     spherical.theta += (orbitState.azimuth + turntable.current) * (portrait ? 0.45 : 1);
-    spherical.phi = THREE.MathUtils.clamp(spherical.phi - orbitState.polar, 0.22, 1.5);
+    spherical.phi = THREE.MathUtils.clamp(spherical.phi - orbitState.polar, 0.14, 1.5);
     spherical.radius *= orbitState.zoom * framingBoost;
 
     SCRATCH.next.setFromSpherical(spherical).add(aim);
     camera.position.lerp(SCRATCH.next, damping);
     camera.lookAt(aim);
 
+    const orbitSettled =
+      Math.abs(orbitGoal.azimuth - orbitState.azimuth) < 0.001 &&
+      Math.abs(orbitGoal.polar - orbitState.polar) < 0.001 &&
+      Math.abs(orbitGoal.zoom - orbitState.zoom) < 0.001;
+
     const settled =
       reveal.current >= 1 &&
       positionRef.current.distanceTo(desiredPosition.current) < SETTLE_EPSILON &&
+      orbitSettled &&
       !turntableOn.current;
 
-    // One shared stats object, mutated in place: assigning a fresh object every
-    // frame would allocate once per frame for a diagnostic nobody reads.
     const sample = counter.current;
     sample.frames += 1;
     sample.windowFrames += 1;
@@ -354,14 +334,12 @@ function Rig({ progress, settings, reducedMotion, intro }: RigProps) {
       goal: desiredPosition.current.toArray().map((value) => Math.round(value * 10) / 10),
       turntable: turntableOn.current,
     };
-    // Renderer cost, read by `npm run audit:hero`.
     (window as unknown as { __PITLANE_RENDER__?: unknown }).__PITLANE_RENDER__ = {
       calls: state.gl.info.render.calls,
       triangles: state.gl.info.render.triangles,
       programs: state.gl.info.programs?.length ?? 0,
     };
 
-    // Demand rendering: only ask for another frame while something is moving.
     if (!settled) invalidate();
   });
 
@@ -369,74 +347,93 @@ function Rig({ progress, settings, reducedMotion, intro }: RigProps) {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Stage                                                                      */
+/* RB22 Milton Keynes Launch Cathedral Set-Pieces                             */
 /* -------------------------------------------------------------------------- */
 
-/** Fine grain so the floor is not a flat black void under reflections. */
-function createNoiseTexture(size = 256): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const context = canvas.getContext('2d');
-  if (context) {
-    const image = context.createImageData(size, size);
-    for (let index = 0; index < size * size; index += 1) {
-      // Narrow band: the floor should break up reflections, not read as gravel.
-      const value = 122 + Math.random() * 22;
-      image.data[index * 4] = value;
-      image.data[index * 4 + 1] = value;
-      image.data[index * 4 + 2] = value;
-      image.data[index * 4 + 3] = 255;
+function TurntableTicks({ count = 32, radius = 3.36 }: { count?: number; radius?: number }) {
+  const meshRef = useRef<THREE.InstancedMesh>(null);
+
+  useEffect(() => {
+    const mesh = meshRef.current;
+    if (!mesh) return;
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < count; i += 1) {
+      const angle = (i / count) * Math.PI * 2;
+      dummy.position.set(Math.cos(angle) * radius, 0.003, Math.sin(angle) * radius);
+      dummy.rotation.set(-Math.PI / 2, 0, -angle);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
     }
-    context.putImageData(image, 0, 0);
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(4, 4);
-  return texture;
+    mesh.instanceMatrix.needsUpdate = true;
+  }, [count, radius]);
+
+  return (
+    <instancedMesh ref={meshRef} args={[undefined, undefined, count]}>
+      <planeGeometry args={[0.12, 0.015]} />
+      <meshBasicMaterial color="#ffd000" transparent opacity={0.48} side={THREE.DoubleSide} />
+    </instancedMesh>
+  );
 }
 
-function StageFloor({ settings }: { settings: TierSettings }) {
-  const pool = useMemo(() => createPoolTexture(), []);
-  const roughness = useMemo(() => createNoiseTexture(), []);
-  // HDR ring: above the bloom threshold on purpose, so it is the only piece of
-  // set dressing that glows.
-  const ringColor = useMemo(() => new THREE.Color('#ff2d1c').multiplyScalar(1.9), []);
+/** Instanced 7-rib RB22 Wind-Tunnel Cathedral ceiling colonnade (2 draw calls). */
+function CathedralLightArray() {
+  const frameRef = useRef<THREE.InstancedMesh>(null);
+  const stripRef = useRef<THREE.InstancedMesh>(null);
+  const count = 7;
+  const stripColor = useMemo(() => new THREE.Color('#ffe9a8').multiplyScalar(1.55), []);
+
+  useEffect(() => {
+    const frames = frameRef.current;
+    const strips = stripRef.current;
+    if (!frames || !strips) return;
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < count; i += 1) {
+      const z = -6.0 + i * 2.0;
+      dummy.position.set(0, 4.15, z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      frames.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(0, 4.11, z);
+      dummy.updateMatrix();
+      strips.setMatrixAt(i, dummy.matrix);
+    }
+    frames.instanceMatrix.needsUpdate = true;
+    strips.instanceMatrix.needsUpdate = true;
+  }, []);
 
   return (
     <group>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.004, 0]} receiveShadow={settings.shadows}>
-        <circleGeometry args={[26, 72]} />
-        <meshStandardMaterial
-          color="#07070a"
-          roughness={0.62}
-          metalness={0.22}
-          roughnessMap={roughness}
-        />
-      </mesh>
+      <instancedMesh ref={frameRef} args={[undefined, undefined, count]}>
+        <boxGeometry args={[8.6, 0.07, 0.12]} />
+        <meshStandardMaterial color="#080c18" roughness={0.45} metalness={0.85} />
+      </instancedMesh>
+      <instancedMesh ref={stripRef} args={[undefined, undefined, count]}>
+        <boxGeometry args={[6.0, 0.018, 0.036]} />
+        <meshBasicMaterial color={stripColor} />
+      </instancedMesh>
+    </group>
+  );
+}
 
-      {/* Warm light pool under the car */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.0015, 0]}>
-        <circleGeometry args={[3.6, 72]} />
-        <meshBasicMaterial
-          map={pool}
-          transparent
-          opacity={0.12}
-          blending={THREE.AdditiveBlending}
-          depthWrite={false}
-        />
-      </mesh>
+function StageFloor({ settings }: { settings: TierSettings }) {
+  const crimsonRing = useMemo(() => new THREE.Color('#ff1e32').multiplyScalar(1.75), []);
 
-      {/* Showroom platform ring — the bloom target */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.004, 0]}>
-        <ringGeometry args={[3.18, 3.23, 96]} />
-        <meshBasicMaterial color={ringColor} transparent opacity={0.45} side={THREE.DoubleSide} />
+  return (
+    <group>
+      <ReflectiveFloor reflective={settings.composer} radius={28} color="#050812" />
+
+      {/* RB22 Precision Calibration Rings */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.003, 0]}>
+        <ringGeometry args={[3.08, 3.108, 96]} />
+        <meshBasicMaterial color={crimsonRing} transparent opacity={0.55} side={THREE.DoubleSide} />
       </mesh>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.002, 0]}>
-        <ringGeometry args={[3.28, 3.3, 96]} />
-        <meshBasicMaterial color="#ffffff" transparent opacity={0.07} side={THREE.DoubleSide} />
+        <ringGeometry args={[3.22, 3.242, 96]} />
+        <meshBasicMaterial color="#ffd000" transparent opacity={0.36} side={THREE.DoubleSide} />
       </mesh>
+
+      {settings.composer ? <TurntableTicks /> : null}
     </group>
   );
 }
@@ -445,9 +442,6 @@ function Lighting({ settings, modelKey }: { settings: TierSettings; modelKey: st
   const keyLight = useRef<THREE.SpotLight>(null);
   const invalidate = useThree((state) => state.invalidate);
 
-  // The car and the lights are static, so the shadow map only has to be drawn
-  // when the geometry changes. This halves the scene rasterisations per frame
-  // (the main pass plus the shadow pass become the main pass alone).
   useEffect(() => {
     const light = keyLight.current;
     if (!light) return;
@@ -458,49 +452,44 @@ function Lighting({ settings, modelKey }: { settings: TierSettings; modelKey: st
 
   return (
     <group>
-      <ambientLight intensity={0.16} />
-      <hemisphereLight args={['#c8d8ff', '#05050a', 0.22]} />
+      <ambientLight intensity={0.24} />
+      <hemisphereLight args={['#dce8ff', '#04060e', 0.3]} />
 
       <spotLight
         ref={keyLight}
-        position={[5.5, 6.2, 5]}
+        position={[5.5, 6.4, 5]}
         angle={0.5}
         penumbra={0.95}
-        intensity={120}
-        color="#fff4e6"
-        decay={1.45}
+        intensity={130}
+        color="#fff6e0"
+        decay={1.4}
         distance={34}
         castShadow={settings.shadows}
         shadow-mapSize={[1024, 1024]}
         shadow-bias={-0.0005}
       />
       <spotLight
-        position={[-6, 3.6, 2]}
+        position={[-6, 3.8, 2.2]}
         angle={0.8}
         penumbra={1}
-        intensity={45}
-        color="#9fc8ff"
-        decay={1.6}
+        intensity={58}
+        color="#1ec8ff"
+        decay={1.55}
         distance={26}
       />
       <spotLight
         position={[0.5, 3.4, -6.5]}
         angle={0.62}
         penumbra={1}
-        intensity={115}
-        color="#ffffff"
-        decay={1.7}
+        intensity={125}
+        color="#ff1e32"
+        decay={1.65}
         distance={28}
       />
     </group>
   );
 }
 
-/**
- * Scroll-tracking light sweep: a narrow key light travels along the car as the
- * visitor moves through the chapters, so a highlight runs across the bodywork.
- * Off below `standard`.
- */
 function SweepLight({ progress, enabled }: { progress: MotionValue<number>; enabled: boolean }) {
   const light = useRef<THREE.SpotLight>(null);
   const value = useRef(0);
@@ -519,8 +508,7 @@ function SweepLight({ progress, enabled }: { progress: MotionValue<number>; enab
     const step = (target - light3d.position.x) * (1 - Math.exp(-dt * 2.6));
     light3d.position.x += step;
     light3d.position.z = 3.2 - value.current * 4.4;
-    light3d.intensity = 26 + Math.sin(value.current * Math.PI) * 22;
-    // Keep asking for frames until the sweep has caught up with the scroll.
+    light3d.intensity = 28 + Math.sin(value.current * Math.PI) * 22;
     if (Math.abs(step) > 0.01) invalidate();
   });
 
@@ -533,210 +521,13 @@ function SweepLight({ progress, enabled }: { progress: MotionValue<number>; enab
       angle={0.3}
       penumbra={1}
       intensity={28}
-      color="#ffffff"
+      color="#ffd000"
       decay={1.5}
       distance={30}
     />
   );
 }
 
-/* -------------------------------------------------------------------------- */
-/* GLB support                                                                */
-/* -------------------------------------------------------------------------- */
-
-class SceneErrorBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
-  constructor(props: { fallback: ReactNode; children: ReactNode }) {
-    super(props);
-    this.state = { failed: false };
-  }
-
-  static getDerivedStateFromError(): { failed: boolean } {
-    return { failed: true };
-  }
-
-  render(): ReactNode {
-    return this.state.failed ? this.props.fallback : this.props.children;
-  }
-}
-
-const CAR_LENGTH_METRES = 5.6;
-const CAR_FLOOR_CLEARANCE = 0.012;
-
-/**
- * Emissive overrides, applied on load.
- *
- * The source asset ships every material with emissive 0, so bloom has nothing
- * to catch. These are the real light sources on a car at night plus the brake
- * discs, and they are the only pixels the composer lets through the bloom
- * threshold. Matched on the material name prefix because glTF-Transform suffixes
- * joined names (`rear_light_2.007`).
- */
-const EMISSIVE_TARGETS: { match: string; color: string; intensity: number }[] = [
-  { match: 'rear_light_2', color: '#ff2414', intensity: 6 },
-  { match: 'rev_lights', color: '#ff2414', intensity: 2.6 },
-  { match: 'indicator_lights', color: '#ffb454', intensity: 1.4 },
-  { match: 'discs', color: '#ff5a12', intensity: 2.4 },
-];
-
-interface PreparedCar {
-  object: THREE.Group;
-  info: {
-    source: 'glb';
-    size: { x: number; y: number; z: number };
-    meshes: number;
-    triangles: number;
-    lod: 'desktop' | 'mobile';
-    model: string;
-    frontAtPlusZ: boolean;
-  };
-}
-
-/**
- * Normalise an arbitrary car GLB for the stage.
- *
- * Assets arrive in any convention: Z-up or Y-up, metres or not, centred or
- * floating. This makes length run along Z, up along Y, centres the car on X/Z,
- * rests it on the floor and scales it to a real 5.6 m car.
- */
-function prepareCar(
-  scene: THREE.Object3D,
-  options: { lod: 'desktop' | 'mobile' }
-): PreparedCar {
-  const source = scene.clone(true);
-
-  let meshes = 0;
-  let triangles = 0;
-  const seenMaterials = new Set<THREE.Material>();
-
-  source.traverse((object) => {
-    const mesh = object as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    meshes += 1;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-
-    const geometry = mesh.geometry as THREE.BufferGeometry;
-    const position = geometry.getAttribute('position');
-    triangles += geometry.index ? geometry.index.count / 3 : (position?.count ?? 0) / 3;
-
-    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    for (const material of materials) {
-      material.side = THREE.FrontSide;
-      const standard = material as THREE.MeshStandardMaterial;
-      if (typeof standard.envMapIntensity === 'number') standard.envMapIntensity = 1.15;
-
-      if (!seenMaterials.has(material)) {
-        seenMaterials.add(material);
-        const name = material.name.toLowerCase();
-        const target = EMISSIVE_TARGETS.find((entry) => name.startsWith(entry.match));
-        if (target) {
-          standard.emissive = new THREE.Color(target.color);
-          standard.emissiveIntensity = target.intensity;
-        }
-      }
-      material.needsUpdate = true;
-    }
-  });
-
-  const holder = new THREE.Group();
-  holder.add(source);
-
-  // Axis fix: a car is longer than it is wide, and wider than it is tall.
-  const initialSize = new THREE.Box3().setFromObject(holder).getSize(new THREE.Vector3());
-  const lengthAxis = initialSize.y >= initialSize.z && initialSize.y >= initialSize.x
-    ? 'y'
-    : initialSize.x >= initialSize.z
-      ? 'x'
-      : 'z';
-
-  if (lengthAxis === 'y') {
-    // Z-up source (Blender/Sketchfab default without axis conversion).
-    holder.rotation.x = -Math.PI / 2;
-  } else if (lengthAxis === 'x') {
-    holder.rotation.y = Math.PI / 2;
-  }
-  holder.updateMatrixWorld(true);
-
-  const rotated = new THREE.Box3().setFromObject(holder);
-  const length = rotated.max.z - rotated.min.z || 1;
-  holder.scale.setScalar(CAR_LENGTH_METRES / length);
-  holder.updateMatrixWorld(true);
-
-  const fitted = new THREE.Box3().setFromObject(holder);
-  const centre = fitted.getCenter(new THREE.Vector3());
-  holder.position.x -= centre.x;
-  holder.position.z -= centre.z;
-  holder.position.y -= fitted.min.y - CAR_FLOOR_CLEARANCE;
-  holder.updateMatrixWorld(true);
-
-  // Which end is the front? On every F1 car the front wing is wider than the
-  // rear wing, so compare the X span of geometry at each end of the length axis.
-  // 2026 wings are narrower than the previous generation, so the tolerance is
-  // deliberately loose: a wrong flip is far worse than a slightly late call.
-  const spanAtEnd = (sign: 1 | -1): number => {
-    let widest = 0;
-    holder.traverse((object) => {
-      const mesh = object as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      const box = new THREE.Box3().setFromObject(mesh);
-      const centre = box.getCenter(new THREE.Vector3());
-      if (Math.sign(centre.z) !== sign || Math.abs(centre.z) < length * 0.26) return;
-      widest = Math.max(widest, box.max.x - box.min.x);
-    });
-    return widest;
-  };
-
-  const frontAtPlusZ = spanAtEnd(1) >= spanAtEnd(-1) - 0.08;
-
-  const root = new THREE.Group();
-  root.add(holder);
-  root.rotation.y = frontAtPlusZ ? 0 : Math.PI;
-  root.updateMatrixWorld(true);
-
-  const finalSize = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3());
-  return {
-    object: root,
-    info: {
-      source: 'glb',
-      size: {
-        x: Math.round(finalSize.x * 100) / 100,
-        y: Math.round(finalSize.y * 100) / 100,
-        z: Math.round(finalSize.z * 100) / 100,
-      },
-      meshes,
-      triangles: Math.round(triangles),
-      lod: options.lod,
-      model: CAR_MODEL_CREDIT.title,
-      frontAtPlusZ,
-    },
-  };
-}
-
-function GlbCar({ path, lod }: { path: string; lod: 'desktop' | 'mobile' }) {
-  const gltf = useGLTF(path);
-  const prepared = useMemo(() => prepareCar(gltf.scene, { lod }), [gltf.scene, lod]);
-
-  useEffect(() => {
-    // Diagnostics for verification: confirms the GLB rendered, not the fallback.
-    (window as unknown as { __PITLANE_CAR_INFO__?: unknown }).__PITLANE_CAR_INFO__ = prepared.info;
-  }, [prepared]);
-
-  return <primitive object={prepared.object} />;
-}
-
-/* -------------------------------------------------------------------------- */
-/* Performance governor                                                       */
-/* -------------------------------------------------------------------------- */
-
-/**
- * Continuous performance governor.
- *
- * Samples a frame-rate window, then either steps the tier down (the machine
- * cannot hold it) or promotes `standard` → `cinematic` once the machine has held
- * `PROMOTE_FPS` for `PROMOTE_WINDOW_MS`. Hysteresis is the point: a single hitch
- * must not drag the scene into a loop of upgrades and downgrades, and the first
- * two seconds are ignored because that is texture upload, not rendering.
- */
 const GOVERNOR_WARMUP_MS = 2000;
 
 function Governor({ tier, onTierChange }: { tier: QualityTier; onTierChange: (next: QualityTier) => void }) {
@@ -756,8 +547,6 @@ function Governor({ tier, onTierChange }: { tier: QualityTier; onTierChange: (ne
     state.frames = 0;
     state.startedAt = now;
 
-    // Ignore warm-up: the first seconds are shader compilation and texture
-    // upload, and judging the GPU on them guarantees a needless downgrade.
     if (now - state.mountedAt < GOVERNOR_WARMUP_MS) return;
 
     const next = governorStep(tier, fps);
@@ -790,11 +579,14 @@ export interface HeroSceneProps {
   active: boolean;
   reducedMotion: boolean;
   model: CarModelState;
-  /** Preloader finished — run the dolly-in reveal. */
   intro: boolean;
-  /** Active chapter (0-based), used to stage the callouts. */
   chapter: number;
   callouts: CalloutDatum[];
+  cameraPreset?: HeroCameraPreset;
+  aeroFlow?: boolean;
+  xray?: boolean;
+  aiScan?: boolean;
+  scanTrigger?: number;
 }
 
 interface SceneContentsProps extends Omit<HeroSceneProps, 'active' | 'model'> {
@@ -802,7 +594,6 @@ interface SceneContentsProps extends Omit<HeroSceneProps, 'active' | 'model'> {
   modelMode: CarModelState['mode'];
   modelPath: string;
   lod: 'desktop' | 'mobile';
-  /** A `?quality=` URL override disables the governor. */
   pinned: boolean;
   onTierChange: (next: QualityTier) => void;
 }
@@ -818,40 +609,90 @@ function SceneContents({
   intro,
   chapter,
   callouts,
+  cameraPreset = 'scroll',
+  aeroFlow = false,
+  xray = false,
+  aiScan = false,
+  scanTrigger = 0,
   pinned,
   onTierChange,
 }: SceneContentsProps & { livery: LiverySpec }) {
+  const [scrollPhase, setScrollPhase] = useState(0);
+
+  useMotionValueEvent(progress, 'change', (value) => {
+    setScrollPhase(typeof value === 'number' ? value : 0);
+  });
+
   useEffect(() => {
     window.__PITLANE_QUALITY__ = settings.tier;
-    // Consumed by CSS so decorative layers (the cursor spotlight) can switch
-    // themselves off without a React round-trip.
     document.documentElement.dataset.quality = settings.tier;
     (window as unknown as { __PITLANE_CAR__?: string }).__PITLANE_CAR__ = modelMode;
   }, [settings.tier, modelMode]);
 
+  const showEffects = settings.composer && !reducedMotion;
+  const scrollScanProgress = !aiScan && chapter === 1 ? clamp01((scrollPhase - 0.14) / 0.24) : undefined;
+  const showScan = showEffects && (aiScan || chapter === 1);
+
+  const heroBeams = useMemo<BeamSpec[]>(
+    () => [
+      {
+        position: [1.6, 3.9, 2.0],
+        rotation: [0.16, 0, -0.32],
+        topRadius: 0.3,
+        bottomRadius: 2.5,
+        height: 8.6,
+        color: '#ffe8a3',
+        opacity: 0.08,
+      },
+      {
+        position: [-2.4, 3.6, 0.8],
+        rotation: [0.06, 0, 0.38],
+        topRadius: 0.26,
+        bottomRadius: 2.4,
+        height: 8.4,
+        color: '#1ec8ff',
+        opacity: 0.095,
+      },
+      {
+        position: [0.4, 3.6, -2.6],
+        rotation: [-0.24, 0, -0.14],
+        topRadius: 0.28,
+        bottomRadius: 2.7,
+        height: 8.4,
+        color: '#ff1e32',
+        opacity: 0.11,
+      },
+    ],
+    []
+  );
+
   return (
     <>
-      <color attach="background" args={['#07070a']} />
-      <fog attach="fog" args={['#07070a', 12, 30]} />
-      <StudioEnvironment resolution={settings.environmentResolution} />
-      <Rig progress={progress} settings={settings} reducedMotion={reducedMotion} intro={intro} />
+      <color attach="background" args={['#04060e']} />
+      <fog attach="fog" args={['#04060e', 14, 34]} />
+      <StudioEnvironment resolution={settings.environmentResolution} accentColor="#ff1e32" />
+      <Rig
+        progress={progress}
+        settings={settings}
+        reducedMotion={reducedMotion}
+        intro={intro}
+        cameraPreset={cameraPreset}
+      />
       <Lighting settings={settings} modelKey={modelPath} />
       <SweepLight progress={progress} enabled={settings.sweep} />
       <StageFloor settings={settings} />
+      {settings.composer ? <CathedralLightArray /> : null}
+      {showEffects && settings.tier === 'cinematic' ? <VolumetricBeams beams={heroBeams} /> : null}
+
       <group position={[0, 0, 0]}>
         <Suspense fallback={<F1Car livery={livery} />}>
           {modelMode === 'glb' ? (
             <SceneErrorBoundary fallback={<F1Car livery={livery} />}>
-              <GlbCar path={modelPath} lod={lod} />
+              <GlbCar key={modelPath} path={modelPath} lod={lod} xray={xray} publishDiagnostics />
             </SceneErrorBoundary>
           ) : (
             <F1Car livery={livery} />
           )}
-          {/*
-            Inside the Suspense boundary on purpose: the contact shadow has to be
-            baked against the car that actually renders, and `frames={1}` bakes it
-            exactly once (the car never moves relative to the floor).
-          */}
           {settings.shadows ? (
             <ContactShadows
               key={modelPath}
@@ -867,6 +708,22 @@ function SceneContents({
           ) : null}
         </Suspense>
       </group>
+
+      {/* Crimson-to-cyan RB22 wind-tunnel aerodynamic flow & particle system */}
+      <WindTunnelEffect
+        visible={showEffects}
+        windActive={aeroFlow}
+        phase={scrollPhase * 4.5}
+        colorA="#1ec8ff"
+        colorB="#ff1e32"
+        opacity={0.36}
+      />
+      <LaserScanPlane
+        active={showScan}
+        progress={scrollScanProgress}
+        triggerKey={scanTrigger}
+        color="#1ec8ff"
+      />
       <CarCallouts callouts={callouts} chapter={chapter} reducedMotion={reducedMotion} />
       <ScenePost settings={settings} />
       {pinned ? null : <Governor tier={settings.tier} onTierChange={onTierChange} />}
@@ -883,6 +740,11 @@ export default function HeroScene({
   intro,
   chapter,
   callouts,
+  cameraPreset = 'scroll',
+  aeroFlow = false,
+  xray = false,
+  aiScan = false,
+  scanTrigger = 0,
 }: HeroSceneProps) {
   const override = useMemo(
     () => (typeof window === 'undefined' ? null : parseQualityOverride(window.location.search)),
@@ -913,10 +775,8 @@ export default function HeroScene({
     (next: QualityTier) => setTier((current) => (next === current ? current : next)),
     []
   );
-  // Weak tiers get the cheap car at any width: 58k triangles and 512 px
-  // textures instead of 268k and 1024 px.
   const lod = resolveCarLod({ width: model.width, tier: settings.tier });
-  const modelPath = carModelPath(lod);
+  const modelPath = carPathFor('rb22', lod);
   const paused = !active;
 
   return (
@@ -928,7 +788,7 @@ export default function HeroScene({
       camera={{ position: WIDE_POSE.position, fov: 34, near: 0.1, far: 140 }}
       onCreated={({ gl }) => {
         gl.toneMapping = THREE.ACESFilmicToneMapping;
-        gl.toneMappingExposure = 1.02;
+        gl.toneMappingExposure = 1.08;
       }}
       style={{ position: 'absolute', inset: 0 }}
       aria-hidden="true"
@@ -944,6 +804,11 @@ export default function HeroScene({
         intro={intro}
         chapter={chapter}
         callouts={callouts}
+        cameraPreset={cameraPreset}
+        aeroFlow={aeroFlow}
+        xray={xray}
+        aiScan={aiScan}
+        scanTrigger={scanTrigger}
         pinned={override !== null}
         onTierChange={handleTierChange}
       />

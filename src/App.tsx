@@ -1,8 +1,9 @@
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion, useScroll } from 'motion/react';
 import { Suspense, lazy } from 'react';
 import { Route, Routes, useLocation } from 'react-router-dom';
 import { Footer, Nav } from '@/components/layout/Shell';
 import { CursorSpotlight } from '@/components/layout/Atmosphere';
+import { CommandPalette } from '@/components/ui/CommandPalette';
 import { brandRail, pageTransition } from '@/motion/presets';
 
 const HomePage = lazy(() => import('@/pages/HomePage').then((module) => ({ default: module.HomePage })));
@@ -31,7 +32,7 @@ function PageFallback() {
   );
 }
 
-/** Brand rail: a hairline that sweeps across the top on every route change. */
+/** Brand rail: a dual-tone shutter sweep across the top on every route change. */
 function BrandRail() {
   const location = useLocation();
   const reduce = useReducedMotion();
@@ -51,14 +52,28 @@ function BrandRail() {
   );
 }
 
+/** Persistent top hairline tracking global scroll progress. */
+function ScrollProgressSpine() {
+  const { scrollYProgress } = useScroll();
+  const reduce = useReducedMotion();
+  if (reduce) return null;
+  return (
+    <motion.div
+      className="pointer-events-none fixed inset-x-0 top-0 z-[64] h-[2px] origin-left bg-accent/80"
+      style={{ scaleX: scrollYProgress }}
+      aria-hidden
+    />
+  );
+}
+
 export function App() {
   const location = useLocation();
 
   return (
     <div className="relative min-h-screen bg-ink">
-      <div className="cinema-grain" aria-hidden />
       <div className="cinema-vignette" aria-hidden />
       <CursorSpotlight />
+      <ScrollProgressSpine />
       <BrandRail />
       <a
         href="#main"
@@ -67,6 +82,7 @@ export function App() {
         Skip to content
       </a>
       <Nav />
+      <CommandPalette />
       <main id="main">
         <AnimatePresence mode="wait" initial={false}>
           <motion.div

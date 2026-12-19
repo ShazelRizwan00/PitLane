@@ -12,13 +12,52 @@ import type { QualityTier } from './quality';
  */
 export type CarModelMode = 'procedural' | 'glb';
 
+/** Selectable 2026 chassis in the PitLane showroom. */
+export type CarId = 'w17' | 'rb22';
+
 /** Level of detail for the shipped car. */
 export type CarLod = 'desktop' | 'mobile';
 
 export const CAR_MODEL_PATHS = {
-  desktop: '/models/f1.glb',
-  mobile: '/models/f1-mobile.glb',
+  desktop: '/models/rb22.glb',
+  mobile: '/models/rb22-mobile.glb',
 } as const;
+
+export const CAR_ROSTER: Record<
+  CarId,
+  {
+    id: CarId;
+    shortName: string;
+    title: string;
+    team: string;
+    accent: string;
+    secondary: string;
+    paths: { desktop: string; mobile: string };
+  }
+> = {
+  w17: {
+    id: 'w17',
+    shortName: 'W17',
+    title: '2026 Mercedes-AMG F1 W17',
+    team: 'Mercedes-AMG Petronas',
+    accent: '#00e0be',
+    secondary: '#e6c37a',
+    paths: { desktop: '/models/f1.glb', mobile: '/models/f1-mobile.glb' },
+  },
+  rb22: {
+    id: 'rb22',
+    shortName: 'RB22',
+    title: '2026 Oracle Red Bull Racing RB22',
+    team: 'Oracle Red Bull Racing',
+    accent: '#ff2e24',
+    secondary: '#ffd000',
+    paths: { desktop: '/models/rb22.glb', mobile: '/models/rb22-mobile.glb' },
+  },
+};
+
+export function carPathFor(car: CarId, lod: CarLod): string {
+  return CAR_ROSTER[car].paths[lod];
+}
 
 /**
  * Viewports narrower than this get the simplified 59k-triangle LOD regardless of
@@ -113,12 +152,10 @@ export function useCarModel(): CarModelState {
   return { mode: available ? 'glb' : 'procedural', lod, path, width };
 }
 
-/** Attribution for the shipped third-party model. Required by CC BY 4.0. */
 export const CAR_MODEL_CREDIT = {
-  title: '2026 Mercedes-AMG F1 W17',
-  author: 'Dave Love',
-  license: 'CC BY 4.0',
-  licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
-  source:
-    'https://sketchfab.com/3d-models/2026-mercedes-w17-b806f1e70aa343219e7158169549b97b',
+  title: '2026 Oracle Red Bull Racing RB22',
+  author: 'PitLane 3D Showcase',
+  license: 'Custom 2026 RB22 Asset',
+  licenseUrl: 'https://www.redbullracing.com/',
+  source: 'https://www.redbullracing.com/',
 } as const;

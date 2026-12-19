@@ -15,16 +15,16 @@ import type { TierSettings } from './quality';
  * below it, so paint stays paint.
  */
 export const POST = {
-  bloomIntensity: 0.62,
-  bloomThreshold: 1.35,
-  bloomSmoothing: 0.18,
-  bloomRadius: 0.72,
-  bokehScale: 2.2,
+  bloomIntensity: 0.66,
+  bloomThreshold: 1.28,
+  bloomSmoothing: 0.2,
+  bloomRadius: 0.75,
+  bokehScale: 2.1,
   focusDistance: 9.2,
   focusRange: 5.4,
-  aberration: 0.0005,
-  vignetteOffset: 0.3,
-  vignetteDarkness: 0.62,
+  aberration: 0.00045,
+  vignetteOffset: 0.28,
+  vignetteDarkness: 0.56,
 } as const;
 
 export function ScenePost({ settings }: { settings: TierSettings }) {

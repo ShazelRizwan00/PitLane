@@ -35,7 +35,7 @@ export function PanelHead({
   return (
     <header className="flex flex-wrap items-end justify-between gap-4 border-b border-line px-5 py-4 sm:px-6">
       <div className="flex items-baseline gap-3">
-        {index ? <span className="eyebrow text-ash-dim">{index}</span> : null}
+        {index ? <span className="eyebrow text-gold">{index}</span> : null}
         <h2 className="display-sm text-chalk">{title}</h2>
       </div>
       <div className="flex items-center gap-4">
@@ -67,7 +67,10 @@ export function Metric({
     <div className="flex flex-col gap-2">
       <span className="eyebrow">{label}</span>
       <div className="flex items-baseline gap-1.5">
-        <span className="num text-[clamp(1.55rem,2.6vw,2.4rem)] font-medium leading-none text-chalk" style={accent ? { color: accent } : undefined}>
+        <span
+          className="num text-[clamp(1.55rem,2.6vw,2.4rem)] font-medium leading-none text-chalk"
+          style={accent ? { color: accent } : undefined}
+        >
           {value}
         </span>
         {unit ? <span className="num text-[11px] uppercase tracking-widest text-ash-dim">{unit}</span> : null}
@@ -84,13 +87,28 @@ export function Tag({
 }: {
   children: ReactNode;
   color?: string;
-  tone?: 'default' | 'live' | 'muted';
+  tone?: 'default' | 'live' | 'ai' | 'gold' | 'muted';
 }) {
-  const base = 'num inline-flex items-center gap-1.5 border px-2 py-[3px] text-[10px] uppercase tracking-[0.18em]';
+  const base = 'num inline-flex items-center gap-1.5 rounded-[3px] border px-2 py-[3px] text-[10px] font-medium tracking-[0.06em]';
   if (tone === 'live') {
     return (
-      <span className={`${base} border-accent/40 bg-accent/10 text-accent`}>
+      <span className={`${base} border-accent/40 bg-accent/12 text-accent`}>
         <span className="inline-block size-1.5 rounded-full bg-accent" />
+        {children}
+      </span>
+    );
+  }
+  if (tone === 'ai') {
+    return (
+      <span className={`${base} border-cyan/40 bg-cyan/10 text-cyan`}>
+        <span className="inline-block size-1.5 rounded-full bg-cyan" />
+        {children}
+      </span>
+    );
+  }
+  if (tone === 'gold') {
+    return (
+      <span className={`${base} border-gold/45 bg-gold/10 text-gold`}>
         {children}
       </span>
     );
@@ -123,7 +141,7 @@ export function TeamChip({ color, label }: { color: string; label: string }) {
 
 export function Sparkline({
   values,
-  color = '#ff2d1c',
+  color = '#00e0be',
   width = 120,
   height = 32,
   fill = true,
@@ -138,7 +156,7 @@ export function Sparkline({
   if (values.length < 2) {
     return (
       <svg width={width} height={height} aria-hidden>
-        <line x1={0} y1={height - 1} x2={width} y2={height - 1} stroke="#2c2c36" strokeWidth={1} />
+        <line x1={0} y1={height - 1} x2={width} y2={height - 1} stroke="#1c212d" strokeWidth={1} />
       </svg>
     );
   }
@@ -168,7 +186,7 @@ export function Sparkline({
         points={points.join(' ')}
         fill="none"
         stroke={color}
-        strokeWidth={1.4}
+        strokeWidth={1.5}
         strokeLinejoin="round"
         strokeLinecap="round"
       />
@@ -202,7 +220,7 @@ export function BarMeter({
   const reduce = useReducedMotion();
   const ratio = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
   return (
-    <div className="w-full bg-line/60" style={{ height }}>
+    <div className="w-full bg-line/70" style={{ height }}>
       <motion.div
         style={{ backgroundColor: color, height }}
         initial={reduce ? false : { width: 0 }}
@@ -231,7 +249,11 @@ export function Segmented<T extends string>({
   ariaLabel: string;
 }) {
   return (
-    <div role="tablist" aria-label={ariaLabel} className="flex items-center gap-1 border border-line p-1">
+    <div
+      role="tablist"
+      aria-label={ariaLabel}
+      className="inline-flex items-center gap-1 rounded-[4px] border border-line bg-ink-raised p-1"
+    >
       {options.map((option) => {
         const selected = option.value === value;
         return (
@@ -241,14 +263,14 @@ export function Segmented<T extends string>({
             aria-selected={selected}
             type="button"
             onClick={() => onChange(option.value)}
-            className={`relative px-3 py-1.5 text-[11px] uppercase tracking-[0.16em] transition-colors ${
+            className={`relative min-h-[34px] rounded-[3px] px-3.5 py-1.5 text-[12px] font-medium transition-colors ${
               selected ? 'text-ink' : 'text-ash hover:text-chalk'
             }`}
           >
             {selected ? (
               <motion.span
                 layoutId={`segmented-${ariaLabel}`}
-                className="absolute inset-0 bg-chalk"
+                className="absolute inset-0 rounded-[3px] bg-chalk"
                 transition={{ type: 'spring', stiffness: 480, damping: 36 }}
               />
             ) : null}
@@ -267,7 +289,7 @@ export function Segmented<T extends string>({
 export function LoadingBlock({ rows = 4, label = 'Loading' }: { rows?: number; label?: string }) {
   return (
     <div className="space-y-3 p-5" role="status" aria-live="polite">
-      <span className="eyebrow animate-pulse">{label}</span>
+      <span className="eyebrow animate-pulse text-gold">{label}</span>
       {Array.from({ length: rows }).map((_, index) => (
         <div
           key={index}
@@ -292,7 +314,7 @@ export function StateBlock({
 }) {
   return (
     <div className="flex flex-col items-start gap-3 p-6">
-      <span className={`eyebrow ${tone === 'error' ? 'text-accent' : ''}`}>{title}</span>
+      <span className={`eyebrow ${tone === 'error' ? 'text-accent' : 'text-gold'}`}>{title}</span>
       <p className="max-w-xl text-[13px] leading-relaxed text-ash">{message}</p>
       {action}
     </div>
@@ -307,20 +329,23 @@ export function ActionButton({
 }: {
   children: ReactNode;
   onClick?: () => void;
-  variant?: 'solid' | 'ghost';
+  variant?: 'gold' | 'solid' | 'ghost';
   type?: 'button' | 'submit';
 }) {
   const styles =
-    variant === 'solid'
-      ? 'bg-accent text-white hover:bg-accent-deep'
-      : 'border border-line text-ash hover:border-line-bright hover:text-chalk';
+    variant === 'gold'
+      ? 'bg-gold text-ink font-semibold hover:bg-[#ffe04d]'
+      : variant === 'solid'
+        ? 'bg-accent text-white font-semibold hover:bg-accent-deep'
+        : 'border border-line bg-ink-raised text-ash hover:border-line-bright hover:text-chalk';
   return (
-    <button
+    <motion.button
       type={type}
+      whileTap={{ scale: 0.97 }}
       onClick={onClick}
-      className={`num inline-flex items-center gap-2 px-4 py-2 text-[11px] uppercase tracking-[0.2em] transition-colors ${styles}`}
+      className={`inline-flex min-h-[38px] items-center gap-2 rounded-[4px] px-4 py-2 text-[12px] font-medium transition-colors ${styles}`}
     >
       {children}
-    </button>
+    </motion.button>
   );
 }

@@ -31,6 +31,13 @@ other Mercedes driver; the asset is shown as authored rather than re-badged.
 The licence requires attribution: keep the credit line in the site footer and
 the hero caption, or the asset must be removed.
 
+### 2026 Oracle Red Bull Racing RB22
+
+User-supplied 2026 RB22 GLB (`art-source/models/2026_redbull_rb22.glb`, not served),
+optimised with `gltf-transform` into `public/models/rb22.glb` (desktop LOD) and
+`public/models/rb22-mobile.glb` (mobile LOD) for the dual-car AI Arena, Live
+Telemetry Tunnel, and Hero chassis switcher.
+
 ## Code-only alternatives
 
 The procedural car in `src/scene/F1Car.tsx` is original work, built from

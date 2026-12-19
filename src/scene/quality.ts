@@ -33,8 +33,8 @@ export interface QualityInput {
  * 1440 px viewport.
  */
 const DPR_CAP: Record<QualityTier, number> = {
-  cinematic: 1.5,
-  standard: 1.25,
+  cinematic: 1.25,
+  standard: 1,
   reduced: 1,
   'reduced-motion': 1,
 };
@@ -89,13 +89,11 @@ export function tierSettings(tier: QualityTier): TierSettings {
     composer,
     bloom: composer,
     bloomScale: 0.5,
-    depthOfField: tier === 'cinematic',
+    depthOfField: false,
     dofScale: 0.5,
-    chromaticAberration: tier === 'cinematic',
+    chromaticAberration: false,
     vignette: composer,
-    // Multisample-free MSAA substitute: only worth a full-res pass when the
-    // render target is small. At 1.5× DPR the pixels are already dense.
-    smaa: composer && DPR_CAP[tier] < 1.5,
+    smaa: false,
     sweep: composer,
     turntable: composer,
     shadows: composer,

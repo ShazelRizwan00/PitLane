@@ -6,18 +6,10 @@ interface PreloaderProps {
   onDone: () => void;
 }
 
-/** If the asset never reports back, stop waiting for it. */
 const FALLBACK_MS = 12_000;
 
 /**
- * Real preloader.
- *
- * `useProgress` reads three.js' `DefaultLoadingManager`, which is where the GLB
- * request actually lives — so the percentage is the download, not a timer
- * dressed up as one. Slow connections get a number that moves; cached visits cut
- * straight through.
- *
- * Loaded lazily by `HeroStage` so drei never enters the entry chunk.
+ * Real GLB download preloader for the 2026 Oracle Red Bull Racing RB22.
  */
 export default function Preloader({ onDone }: PreloaderProps) {
   const { progress, active } = useProgress();
@@ -46,43 +38,49 @@ export default function Preloader({ onDone }: PreloaderProps) {
       aria-label="Loading the 2026 car"
     >
       <div className="flex items-start justify-between">
-        <p className="eyebrow">PitLane · 2026</p>
-        <p className="num text-[10px] uppercase tracking-[0.24em] text-ash-dim">
-          {timedOut ? 'Proceeding' : 'Loading car'}
+        <div className="flex items-center gap-3">
+          <span className="inline-block h-3.5 w-[2.5px] bg-accent" aria-hidden />
+          <p className="eyebrow text-chalk">PitLane AI · 2026</p>
+        </div>
+        <p className="num text-[10px] uppercase tracking-[0.24em] text-cyan">
+          {timedOut ? 'Proceeding' : 'Initializing wind tunnel'}
         </p>
       </div>
 
       <div className="mx-auto w-full max-w-2xl">
         <div className="flex items-end justify-between gap-6">
-          <p className="display text-[clamp(2.2rem,6vw,4rem)] text-chalk">
-            2026 Mercedes-AMG <span className="text-ash-dim">W17</span>
-          </p>
-          <p className="num text-[clamp(1.6rem,4vw,2.6rem)] leading-none text-chalk tabular-nums">
+          <div>
+            <p className="eyebrow mb-3 text-gold">3D Aerodynamic Centerpiece</p>
+            <p className="display text-[clamp(2rem,5.5vw,3.8rem)] text-chalk">
+              2026 Red Bull <span className="text-accent">RB22</span>
+            </p>
+          </div>
+          <p className="num text-[clamp(1.8rem,4.2vw,2.8rem)] leading-none text-gold tabular-nums">
             {String(shown).padStart(2, '0')}
-            <span className="text-[0.5em] text-ash-dim">%</span>
+            <span className="text-[0.48em] text-ash-dim">%</span>
           </p>
         </div>
 
-        <div className="mt-8 h-[3px] w-full bg-line">
+        <div className="mt-8 h-[2.5px] w-full bg-line">
           <motion.div
-            className="h-full bg-accent"
+            className="h-full bg-gradient-to-r from-accent via-gold to-cyan"
             initial={{ width: '0%' }}
             animate={{ width: `${shown}%` }}
-            transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
           />
         </div>
 
         <div className="num mt-4 flex items-center justify-between text-[9px] uppercase tracking-[0.24em] text-ash-dim">
-          <span>Studio environment · motion · telemetry</span>
-          <span>{timedOut ? 'Timeout' : 'Mesh + materials'}</span>
+          <span>PMREM studio · AI telemetry · RB22 mesh</span>
+          <span>{timedOut ? 'Timeout' : 'Geometry & matte clearcoat'}</span>
         </div>
       </div>
 
       <div className="flex items-end justify-between">
         <p className="num max-w-xs text-[9px] uppercase leading-relaxed tracking-[0.18em] text-ash-dim">
-          Model · Dave Love · CC BY 4.0
+          2026 Oracle Red Bull Racing RB22
         </p>
-        <p className="eyebrow">Lights out</p>
+        <p className="eyebrow text-ash-dim">Stage ready</p>
       </div>
     </motion.div>
   );

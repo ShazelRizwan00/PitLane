@@ -12,7 +12,9 @@ export const easeOutExpo = [0.16, 1, 0.3, 1] as const;
 
 export const springs = {
   snap: { type: 'spring', stiffness: 520, damping: 34, mass: 0.7 },
+  kinetic: { type: 'spring', stiffness: 420, damping: 28, mass: 0.7 },
   soft: { type: 'spring', stiffness: 300, damping: 30, mass: 0.9 },
+  atelier: { type: 'spring', stiffness: 220, damping: 28, mass: 0.9 },
   glide: { type: 'spring', stiffness: 120, damping: 24, mass: 1 },
   drift: { type: 'spring', stiffness: 60, damping: 20, mass: 1.2 },
 } satisfies Record<string, Transition>;
@@ -65,16 +67,18 @@ export const rowReveal: Variants = {
  * navigation reads as a title card rather than a page reload.
  */
 export const pageTransition: Variants = {
-  initial: { opacity: 0, clipPath: 'inset(6% 0% 0% 0%)' },
+  initial: { opacity: 0, y: 14, clipPath: 'inset(0% 0% 6% 0%)' },
   animate: {
     opacity: 1,
+    y: 0,
     clipPath: 'inset(0% 0% 0% 0%)',
-    transition: { duration: 0.62, ease: easeOutExpo },
+    transition: { duration: 0.48, ease: easeOutExpo },
   },
   exit: {
     opacity: 0,
+    y: -10,
     clipPath: 'inset(0% 0% 4% 0%)',
-    transition: { duration: 0.28, ease: easeOutExpo },
+    transition: { duration: 0.24, ease: easeOutExpo },
   },
 };
 

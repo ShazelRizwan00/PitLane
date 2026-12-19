@@ -105,20 +105,17 @@ describe('tierSettings', () => {
   });
 
   it('caps DPR below 2 on every tier', () => {
-    expect(tierSettings('cinematic').dpr).toBe(1.5);
-    expect(tierSettings('standard').dpr).toBe(1.25);
+    expect(tierSettings('cinematic').dpr).toBe(1.25);
+    expect(tierSettings('standard').dpr).toBe(1);
     expect(tierSettings('reduced').dpr).toBe(1);
     expect(tierSettings('reduced-motion').dpr).toBe(1);
   });
 
-  it('renders bloom and DOF at half resolution', () => {
+  it('renders bloom at half resolution and skips heavy DOF/SMAA passes', () => {
     expect(tierSettings('cinematic').bloomScale).toBe(0.5);
-    expect(tierSettings('cinematic').dofScale).toBe(0.5);
-  });
-
-  it('skips SMAA where DPR is already dense', () => {
+    expect(tierSettings('cinematic').depthOfField).toBe(false);
     expect(tierSettings('cinematic').smaa).toBe(false);
-    expect(tierSettings('standard').smaa).toBe(true);
+    expect(tierSettings('standard').smaa).toBe(false);
     expect(tierSettings('reduced').smaa).toBe(false);
   });
 

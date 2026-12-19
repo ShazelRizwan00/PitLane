@@ -1,18 +1,14 @@
 import { motion, useReducedMotion } from 'motion/react';
+import { useState } from 'react';
 import type { Lap } from '@shared/schemas';
 import { formatLapTime } from '@/lib/format';
 
 /**
- * Lap-delta strip.
- *
- * Every lap the selected driver ran, drawn as a bar whose height is the gap to
- * their own best lap. Purple/accent marks the reference lap, shorter bars are
- * close, tall bars were traffic, an outlap or a mistake — the shape of a stint
- * in one glance. Deltas come from published lap times, never estimated.
+ * Interactive lap-delta strip with hover lap readout.
  */
 export function LapDeltaStrip({
   laps,
-  color = '#ff2d1c',
+  color = '#00e0be',
   maxLaps = 44,
 }: {
   laps: Lap[];
@@ -20,6 +16,7 @@ export function LapDeltaStrip({
   maxLaps?: number;
 }) {
   const reduce = useReducedMotion();
+  const [hoveredLap, setHoveredLap] = useState<Lap | null>(null);
 
   const timed = laps
     .filter((lap) => lap.duration !== null && !lap.isPitOutLap)
@@ -40,17 +37,24 @@ export function LapDeltaStrip({
 
   return (
     <div>
-      <div className="flex h-[86px] items-end gap-[2px]" role="img" aria-label={`Lap deltas over ${timed.length} laps, best ${formatLapTime(best)}`}>
+      <div
+        className="flex h-[88px] items-end gap-[2px]"
+        role="img"
+        aria-label={`Lap deltas over ${timed.length} laps, best ${formatLapTime(best)}`}
+        onMouseLeave={() => setHoveredLap(null)}
+      >
         {timed.map((lap, index) => {
           const delta = (lap.duration as number) - best;
           const height = 10 + (delta / span) * 74;
           const isBest = delta <= 0.0005;
+          const isHovered = hoveredLap?.lapNumber === lap.lapNumber;
           return (
             <motion.span
               key={lap.lapNumber}
-              className="flex-1 rounded-[1px]"
+              onMouseEnter={() => setHoveredLap(lap)}
+              className="flex-1 cursor-pointer rounded-[1px] transition-opacity"
               style={{
-                backgroundColor: isBest ? color : 'rgba(255,255,255,0.22)',
+                backgroundColor: isHovered ? '#e6c37a' : isBest ? color : 'rgba(242,240,235,0.22)',
                 height: `${Math.min(100, height)}%`,
                 transformOrigin: 'bottom',
               }}
@@ -70,16 +74,23 @@ export function LapDeltaStrip({
 
       <div className="num mt-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-1 text-[10px] uppercase tracking-[0.16em] text-ash-dim">
         <span>L{timed[0]?.lapNumber}</span>
-        <span className="flex items-center gap-4">
-          <span className="flex items-center gap-2">
-            <span className="inline-block h-[2px] w-3" style={{ backgroundColor: color }} aria-hidden />
-            Best {formatLapTime(best)}
+        {hoveredLap ? (
+          <span className="text-gold">
+            Lap {hoveredLap.lapNumber} · {formatLapTime(hoveredLap.duration)} (+
+            {((hoveredLap.duration as number) - best).toFixed(3)}s)
           </span>
-          <span className="flex items-center gap-2">
-            <span className="inline-block h-[2px] w-3 bg-white/25" aria-hidden />
-            Worst +{(worst - best).toFixed(3)}
+        ) : (
+          <span className="flex items-center gap-4">
+            <span className="flex items-center gap-2">
+              <span className="inline-block h-[2px] w-3" style={{ backgroundColor: color }} aria-hidden />
+              Best {formatLapTime(best)}
+            </span>
+            <span className="flex items-center gap-2">
+              <span className="inline-block h-[2px] w-3 bg-white/25" aria-hidden />
+              Worst +{(worst - best).toFixed(3)}
+            </span>
           </span>
-        </span>
+        )}
         <span>L{timed[timed.length - 1]?.lapNumber}</span>
       </div>
     </div>
