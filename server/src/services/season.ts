@@ -47,6 +47,7 @@ export interface SeasonService {
   calendar: (season: number) => Promise<ServiceResult<Race[]>>;
   results: (season: number, round: number) => Promise<ServiceResult<{ race: Race; results: RaceResult[] }>>;
   seasonResults: (season: number) => Promise<ServiceResult<SeasonRoundResults[]>>;
+  seasonSprints: (season: number) => Promise<ServiceResult<SeasonRoundResults[]>>;
   driverStandings: (
     season: number
   ) => Promise<ServiceResult<{ season: number; round: number; standings: DriverStanding[] }>>;
@@ -71,13 +72,23 @@ export function createSeasonService({ cache, jolpica }: SeasonServiceDeps): Seas
     return { value: result.value, meta: metaFrom(result.status, 'jolpica') };
   };
 
-  const loadRoundsForHistory = async (season: number): Promise<SeasonRoundResults[]> => {
-    try {
-      return (await seasonResults(season)).value;
-    } catch {
-      // Sparklines and podium counts are optional enrichment.
-      return [];
-    }
+  const seasonSprints = async (season: number): Promise<ServiceResult<SeasonRoundResults[]>> => {
+    const result = await cache.get<SeasonRoundResults[]>(
+      `sprint-results:${season}`,
+      () => jolpica.seasonSprints(season),
+      TTL.seasonResults
+    );
+    return { value: result.value, meta: metaFrom(result.status, 'jolpica') };
+  };
+
+  const loadRoundsForHistory = async (
+    season: number
+  ): Promise<{ rounds: SeasonRoundResults[]; sprints: SeasonRoundResults[] }> => {
+    const [rounds, sprints] = await Promise.all([
+      seasonResults(season).then((r) => r.value).catch(() => []),
+      seasonSprints(season).then((r) => r.value).catch(() => []),
+    ]);
+    return { rounds, sprints };
   };
 
   const driverStandings = async (season: number) => {
@@ -86,8 +97,8 @@ export function createSeasonService({ cache, jolpica }: SeasonServiceDeps): Seas
       () => jolpica.driverStandings(season),
       TTL.standings
     );
-    const rounds = await loadRoundsForHistory(season);
-    const history = cumulativePoints(rounds, (entry) => entry.driver.id);
+    const { rounds, sprints } = await loadRoundsForHistory(season);
+    const history = cumulativePoints(rounds, (entry) => entry.driver.id, sprints);
 
     const standings: DriverStanding[] = result.value.standings.map((standing) => ({
       ...standing,
@@ -107,8 +118,8 @@ export function createSeasonService({ cache, jolpica }: SeasonServiceDeps): Seas
       () => jolpica.constructorStandings(season),
       TTL.standings
     );
-    const rounds = await loadRoundsForHistory(season);
-    const history = cumulativePoints(rounds, (entry) => entry.constructor.id);
+    const { rounds, sprints } = await loadRoundsForHistory(season);
+    const history = cumulativePoints(rounds, (entry) => entry.constructor.id, sprints);
 
     const standings: ConstructorStanding[] = result.value.standings.map((standing) => ({
       ...standing,
@@ -164,5 +175,5 @@ export function createSeasonService({ cache, jolpica }: SeasonServiceDeps): Seas
     return { value: result.value, meta: metaFrom(result.status, 'derived') };
   };
 
-  return { calendar, results, seasonResults, driverStandings, constructorStandings, stats };
+  return { calendar, results, seasonResults, seasonSprints, driverStandings, constructorStandings, stats };
 }

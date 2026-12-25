@@ -32,6 +32,7 @@ export interface JolpicaClient {
   calendar: (season: number) => Promise<Race[]>;
   results: (season: number, round: number) => Promise<{ race: Race; results: RaceResult[] }>;
   seasonResults: (season: number) => Promise<SeasonRoundResults[]>;
+  seasonSprints: (season: number) => Promise<SeasonRoundResults[]>;
   driverStandings: (season: number) => Promise<DriverStandingsPayload>;
   constructorStandings: (season: number) => Promise<ConstructorStandingsPayload>;
 }
@@ -111,6 +112,43 @@ export function createJolpicaClient(config: AppConfig): JolpicaClient {
         }
       }
       return [...byRound.values()].sort((a, b) => a.round - b.round);
+    },
+
+    seasonSprints: async (season) => {
+      try {
+        const firstPage = mrdData(await getAll(`/${season}/sprint.json?limit=100&offset=0`));
+        const total = parseIntOr(firstPage.total, 0);
+        const races: RawRace[] = [...(firstPage.RaceTable?.Races ?? [])];
+        if (races.length === 0) return [];
+
+        if (total > 100) {
+          const pagesNeeded = Math.ceil(total / 100);
+          const pages = await Promise.all(
+            Array.from({ length: pagesNeeded - 1 }, (_, index) =>
+              getAll<{ MRData: RawMRData }>(`/${season}/sprint.json?limit=100&offset=${(index + 1) * 100}`)
+            )
+          );
+          for (const page of pages) {
+            const pageData = mrdData(page);
+            races.push(...(pageData.RaceTable?.Races ?? []));
+          }
+        }
+
+        const byRound = new Map<number, SeasonRoundResults>();
+        for (const rawRace of races) {
+          const round = parseIntOr(rawRace.round, 1);
+          const existing = byRound.get(round);
+          const sprintRows = (rawRace.SprintResults ?? rawRace.Results ?? []).map(mapRawResult);
+          if (existing) {
+            existing.results = [...existing.results, ...sprintRows];
+          } else {
+            byRound.set(round, { round, raceName: rawRace.raceName, results: sprintRows });
+          }
+        }
+        return [...byRound.values()].sort((a, b) => a.round - b.round);
+      } catch {
+        return [];
+      }
     },
 
     driverStandings: async (season) => {

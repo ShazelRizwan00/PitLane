@@ -6,6 +6,7 @@ import type {
   SessionResultRow,
   Stint,
   TelemetrySeries,
+  TrackOutlinePoint,
   Weather,
 } from '../../../shared/src/index';
 import { TtlCache } from '../cache/ttl';
@@ -24,12 +25,68 @@ export interface LiveSessionSummary {
   result: SessionResultRow[];
 }
 
+export interface TrackOutlinePayload {
+  sessionKey: number | null;
+  circuitShortName: string | null;
+  driverNumber: number | null;
+  lapNumber: number | null;
+  points: TrackOutlinePoint[];
+}
+
 export interface LiveService {
   sessions: (year: number) => Promise<ServiceResult<LiveSession[]>>;
   summary: (sessionKey: number) => Promise<ServiceResult<LiveSessionSummary>>;
   drivers: (sessionKey: number) => Promise<ServiceResult<SessionDriver[]>>;
   laps: (sessionKey: number) => Promise<ServiceResult<Lap[]>>;
-  telemetry: (sessionKey: number, driverNumber: number) => Promise<ServiceResult<TelemetrySeries>>;
+  telemetry: (
+    sessionKey: number,
+    driverNumber: number,
+    lapNumber?: number
+  ) => Promise<ServiceResult<TelemetrySeries>>;
+  trackOutline: (year: number, dateIso: string, countryHint?: string) => Promise<ServiceResult<TrackOutlinePayload>>;
+}
+
+function normalizeTrackPoints(raw: { x: number; y: number }[], maxPoints = 150): TrackOutlinePoint[] {
+  const valid = raw.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y) && !(p.x === 0 && p.y === 0));
+  if (valid.length < 20) return [];
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of valid) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const spanX = maxX - minX;
+  const spanY = maxY - minY;
+  if (spanX <= 1 || spanY <= 1) return [];
+
+  const pad = 44;
+  const box = 1000 - pad * 2;
+  const scale = box / Math.max(spanX, spanY);
+  const offX = pad + (box - spanX * scale) / 2;
+  const offY = pad + (box - spanY * scale) / 2;
+
+  const sampled: { x: number; y: number }[] = [];
+  if (valid.length <= maxPoints) {
+    sampled.push(...valid);
+  } else {
+    const step = (valid.length - 1) / (maxPoints - 1);
+    for (let i = 0; i < maxPoints; i += 1) {
+      const idx = Math.round(i * step);
+      const pt = valid[idx];
+      if (pt) sampled.push(pt);
+    }
+  }
+
+  return sampled.map((p) => ({
+    x: Math.round((offX + (p.x - minX) * scale) * 10) / 10,
+    // Flip Y so north/map-up orientation reads naturally in SVG coordinates.
+    y: Math.round((offY + (maxY - p.y) * scale) * 10) / 10,
+  }));
 }
 
 const HISTORICAL_TTL = 24 * 60 * 60_000;
@@ -79,7 +136,7 @@ export function createLiveService(openf1: OpenF1Client, cache: TtlCache, repo?: 
       let result;
       try {
         result = await cache.get<LiveSessionSummary>(
-        `openf1:summary:${sessionKey}`,
+        `openf1:summary:v2:${sessionKey}`,
         async () => {
           const [drivers, laps, intervals, stints, weather, sessionResult] = await Promise.all([
             openf1.drivers(sessionKey).catch(() => []),
@@ -148,14 +205,189 @@ export function createLiveService(openf1: OpenF1Client, cache: TtlCache, repo?: 
       return { value: result.value, meta: metaFrom(result.status, 'openf1') };
     },
 
-    telemetry: async (sessionKey, driverNumber) => {
+    telemetry: async (sessionKey, driverNumber, lapNumber) => {
       const session = await findSession(sessionKey);
+      const cacheKey =
+        lapNumber !== undefined
+          ? `openf1:telemetry:v2:${sessionKey}:${driverNumber}:lap:${lapNumber}`
+          : `openf1:telemetry:v2:${sessionKey}:${driverNumber}`;
+
       const result = await cache.get<TelemetrySeries>(
-        `openf1:telemetry:${sessionKey}:${driverNumber}`,
-        () => openf1.telemetry(sessionKey, driverNumber),
+        cacheKey,
+        async () => {
+          if (lapNumber === undefined) {
+            return openf1.telemetry(sessionKey, driverNumber);
+          }
+
+          const lapsResult = await cache.get<Lap[]>(
+            `openf1:laps:${sessionKey}`,
+            () => openf1.laps(sessionKey),
+            ttlFor(session)
+          );
+          const driverLaps = lapsResult.value
+            .filter((entry) => entry.driverNumber === driverNumber)
+            .sort((a, b) => a.lapNumber - b.lapNumber);
+          const lap = driverLaps.find((entry) => entry.lapNumber === lapNumber);
+
+          if (!lap || !lap.dateStart) {
+            return {
+              driverNumber,
+              sessionKey,
+              lapNumber,
+              invalidSensorCount: 0,
+              points: [],
+              maxSpeed: 0,
+              averageSpeed: 0,
+              drsOpenPercent: 0,
+              fullThrottlePercent: 0,
+              downsampledFrom: 0,
+            };
+          }
+
+          const startMs = Date.parse(lap.dateStart);
+          if (!Number.isFinite(startMs)) {
+            return {
+              driverNumber,
+              sessionKey,
+              lapNumber,
+              invalidSensorCount: 0,
+              points: [],
+              maxSpeed: 0,
+              averageSpeed: 0,
+              drsOpenPercent: 0,
+              fullThrottlePercent: 0,
+              downsampledFrom: 0,
+            };
+          }
+
+          const nextLap = driverLaps.find((entry) => entry.lapNumber === lapNumber + 1);
+          const durationMs = (lap.duration ?? 120) * 1000;
+          let endMs = startMs + durationMs;
+          if (nextLap?.dateStart) {
+            const nextMs = Date.parse(nextLap.dateStart);
+            if (Number.isFinite(nextMs) && nextMs > startMs && nextMs - startMs <= durationMs + 5_000) {
+              endMs = nextMs;
+            }
+          }
+
+          return openf1.telemetry(sessionKey, driverNumber, {
+            fromIso: new Date(startMs).toISOString(),
+            toIso: new Date(endMs).toISOString(),
+            lapNumber,
+          });
+        },
         ttlFor(session)
       );
       return { value: result.value, meta: metaFrom(result.status, 'openf1') };
+    },
+
+    trackOutline: async (year, dateIso, countryHint) => {
+      const empty: TrackOutlinePayload = {
+        sessionKey: null,
+        circuitShortName: null,
+        driverNumber: null,
+        lapNumber: null,
+        points: [],
+      };
+      const targetMs = Date.parse(dateIso);
+      if (!Number.isFinite(targetMs)) {
+        return { value: empty, meta: metaFrom('MISS', 'openf1') };
+      }
+
+      const index = await indexOf(year);
+      const threeDaysMs = 3 * 24 * 60 * 60_000;
+      const hint = countryHint?.trim().toLowerCase() ?? '';
+      const candidates = index.sessions
+        .filter((s) => Math.abs(Date.parse(s.dateStart) - targetMs) <= threeDaysMs)
+        .sort((a, b) => {
+          const score = (s: LiveSession) => {
+            let v = 0;
+            if (s.type === 'Race' || s.name === 'Race') v += 10;
+            else if (s.type === 'Qualifying' || s.name === 'Qualifying') v += 6;
+            else if (/sprint/i.test(s.name)) v += 4;
+            if (hint && (s.countryName.toLowerCase().includes(hint) || s.location.toLowerCase().includes(hint))) v += 2;
+            return v;
+          };
+          return score(b) - score(a);
+        });
+
+      const match = candidates[0];
+      if (!match) {
+        return { value: empty, meta: metaFrom('MISS', 'openf1') };
+      }
+
+      const snapshot = repo?.readSessionSnapshot<TrackOutlinePayload>({
+        sessionKey: match.sessionKey,
+        kind: 'track-outline',
+      });
+      if (snapshot && snapshot.points.length >= 20) {
+        return { value: snapshot, meta: metaFrom('HIT', 'openf1') };
+      }
+
+      try {
+        const result = await cache.get<TrackOutlinePayload>(
+          `openf1:track-outline:${match.sessionKey}`,
+          async () => {
+            const lapsResult = await cache.get<Lap[]>(
+              `openf1:laps:${match.sessionKey}`,
+              () => openf1.laps(match.sessionKey),
+              HISTORICAL_TTL
+            );
+            const cleanLaps = lapsResult.value.filter(
+              (l) => !l.isPitOutLap && l.duration !== null && l.duration >= 45 && l.duration <= 180 && Boolean(l.dateStart)
+            );
+            const preferred =
+              cleanLaps.find((l) => l.lapNumber >= 8 && l.lapNumber <= 25) ??
+              cleanLaps.find((l) => l.lapNumber >= 3) ??
+              cleanLaps[0];
+            if (!preferred || !preferred.dateStart || preferred.duration === null) {
+              return {
+                sessionKey: match.sessionKey,
+                circuitShortName: match.circuitShortName,
+                driverNumber: null,
+                lapNumber: null,
+                points: [],
+              };
+            }
+
+            const startMs = Date.parse(preferred.dateStart);
+            const endIso = new Date(startMs + preferred.duration * 1000).toISOString();
+            const rawLoc = await openf1.location(match.sessionKey, preferred.driverNumber, {
+              fromIso: preferred.dateStart,
+              toIso: endIso,
+            });
+            const points = normalizeTrackPoints(rawLoc, 150);
+            const payload: TrackOutlinePayload = {
+              sessionKey: match.sessionKey,
+              circuitShortName: match.circuitShortName,
+              driverNumber: preferred.driverNumber,
+              lapNumber: preferred.lapNumber,
+              points,
+            };
+            if (points.length >= 20) {
+              repo?.saveSessionSnapshot({
+                sessionKey: match.sessionKey,
+                kind: 'track-outline',
+                payload,
+              });
+            }
+            return payload;
+          },
+          HISTORICAL_TTL
+        );
+        return { value: result.value, meta: metaFrom(result.status, 'openf1') };
+      } catch {
+        return {
+          value: {
+            sessionKey: match.sessionKey,
+            circuitShortName: match.circuitShortName,
+            driverNumber: null,
+            lapNumber: null,
+            points: [],
+          },
+          meta: metaFrom('MISS', 'openf1'),
+        };
+      }
     },
   };
 }

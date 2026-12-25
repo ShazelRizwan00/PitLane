@@ -1,7 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 import { TtlCache } from './cache/ttl';
+import { createDatabase } from './db';
+import { createRepo } from './db/repo';
+import { buildPreRoundFeatures } from './services/prediction';
 import { downsampleLttb } from '../../shared/src/downsample';
-import { mapOpenF1Lap, mapRawRace } from '../../shared/src/mappers';
+import {
+  isRankedSessionResult,
+  mapOpenF1Lap,
+  mapOpenF1SessionResult,
+  mapRawRace,
+  mapTelemetryPoints,
+  parseGap,
+} from '../../shared/src/mappers';
+import { cumulativePoints } from '../../shared/src/stats';
 import { PredictionRequestSchema, PredictionResultSchema } from '../../shared/src/prediction';
 import { createMockProvider } from './predict/mock';
 
@@ -102,6 +113,68 @@ describe('openf1 mapping', () => {
     expect(lap.duration).toBeNull();
     expect(lap.isPitOutLap).toBe(true);
     expect(lap.sector2).toBeCloseTo(28.1);
+  });
+
+  it('parses lap-down gaps without converting them into seconds', () => {
+    expect(parseGap('+1 LAP')).toEqual({ value: null, label: '+1 lap' });
+    expect(parseGap('+2 LAPS')).toEqual({ value: null, label: '+2 laps' });
+    expect(parseGap('+1.672')).toEqual({ value: 1.672, label: '+1.672' });
+    expect(parseGap(0)).toEqual({ value: 0, label: 'LEADER' });
+    expect(parseGap(null)).toEqual({ value: null, label: '—' });
+  });
+
+  it('sanitizes 104% throttle/brake sentinels and handles null drs', () => {
+    const mapped = mapTelemetryPoints([
+      {
+        date: '2026-12-06T12:13:48.824000+00:00',
+        driver_number: 3,
+        meeting_key: 1302,
+        session_key: 11436,
+        speed: 0,
+        throttle: 104,
+        brake: 104,
+        n_gear: 0,
+        drs: null,
+        rpm: 0,
+      },
+      {
+        date: '2026-12-06T12:13:49.094000+00:00',
+        driver_number: 3,
+        meeting_key: 1302,
+        session_key: 11436,
+        speed: 280,
+        throttle: 98,
+        brake: 0,
+        n_gear: 7,
+        drs: null,
+        rpm: 11200,
+      },
+    ]);
+    expect(mapped[0]?.throttle).toBe(0);
+    expect(mapped[0]?.brake).toBe(0);
+    expect(mapped[0]?.drs).toBe(0);
+    expect(mapped[1]?.throttle).toBe(98);
+    expect(mapped[1]?.t).toBeCloseTo(0.27, 2);
+  });
+
+  it('retains DNF/DNS/DSQ rows alongside classified finishers', () => {
+    const dnfRow = {
+      dnf: true,
+      dns: false,
+      dsq: false,
+      driver_number: 30,
+      duration: null,
+      gap_to_leader: null,
+      number_of_laps: 23,
+      meeting_key: 1302,
+      position: null,
+      session_key: 11436,
+    };
+    expect(isRankedSessionResult(dnfRow)).toBe(true);
+    const mapped = mapOpenF1SessionResult(dnfRow);
+    expect(mapped.position).toBeNull();
+    expect(mapped.gapLabel).toBe('DNF');
+    expect(mapped.gapToLeader).toBeNull();
   });
 });
 
@@ -216,5 +289,132 @@ describe('mock prediction provider', () => {
     expect(first.entries.map((entry) => entry.expectedPosition)).toEqual([1, 2, 3]);
     expect(first.entries[0]?.expectedPoints).toBeGreaterThan(15);
     expect(second.entries).toEqual(first.entries);
+  });
+});
+
+describe('cumulativePoints', () => {
+  it('adds sprint points on the matching round and sums constructors', () => {
+    const mkResult = (driverId: string, constructorId: string, points: number) => ({
+      position: 1,
+      positionText: '1',
+      points,
+      driver: {
+        id: driverId,
+        code: driverId.slice(0, 3).toUpperCase(),
+        number: 1,
+        givenName: driverId,
+        familyName: driverId,
+        fullName: driverId,
+        nationality: 'Test',
+        teamColor: '#27F4D2',
+        teamName: constructorId,
+      },
+      constructor: {
+        id: constructorId,
+        name: constructorId,
+        shortName: constructorId,
+        nationality: 'Test',
+        color: '#27F4D2',
+      },
+      grid: 1,
+      laps: 50,
+      status: 'Finished',
+      timeFormatted: '1:30:00',
+      fastestLapRank: null,
+      fastestLapTime: null,
+      averageSpeed: null,
+      positionsGained: 0,
+    });
+
+    const gp = [
+      { round: 1, raceName: 'Australia', results: [mkResult('ant', 'merc', 18), mkResult('rus', 'merc', 25)] },
+      { round: 2, raceName: 'China', results: [mkResult('ant', 'merc', 25), mkResult('rus', 'merc', 18)] },
+    ];
+    const sprints = [
+      { round: 2, raceName: 'China', results: [mkResult('ant', 'merc', 8), mkResult('rus', 'merc', 7)] },
+    ];
+
+    const byDriver = cumulativePoints(gp, (r) => r.driver.id, sprints);
+    expect(byDriver.get('ant')).toEqual([18, 51]);
+    expect(byDriver.get('rus')).toEqual([25, 50]);
+
+    const byTeam = cumulativePoints(gp, (r) => r.constructor.id, sprints);
+    expect(byTeam.get('merc')).toEqual([43, 101]);
+  });
+});
+
+describe('prediction snapshot preservation', () => {
+  it('appends force re-runs without overwriting the original pre-race snapshot', async () => {
+    const db = createDatabase(':memory:');
+    const repo = createRepo(db);
+    const baseResult = {
+      schemaVersion: '1.0' as const,
+      modelVersion: 'p3-final',
+      provider: 'http',
+      isMock: false,
+      generatedAt: '2026-12-05T12:00:00Z',
+      target: 'race' as const,
+      season: 2026,
+      round: 23,
+      entries: [],
+      overallConfidence: 0.19,
+      notes: [],
+    };
+
+    repo.savePredictionRun({ requestHash: 'abc123', result: baseResult });
+    repo.savePredictionRun({
+      requestHash: 'abc123:rerun:1797000000000',
+      result: { ...baseResult, generatedAt: '2026-12-10T12:00:00Z', overallConfidence: 0.24 },
+    });
+
+    const runs = repo.listPredictionRuns({ season: 2026, round: 23, target: 'race', limit: 10 });
+    expect(runs).toHaveLength(2);
+    expect(runs.map((r) => r.overallConfidence).sort()).toEqual([0.19, 0.24]);
+    db.close();
+  });
+
+  it('excludes target round and future rounds from pre-round model inputs', () => {
+    const mkEntry = (driverId: string, position: number, points: number) => ({
+      position,
+      positionText: String(position),
+      points,
+      driver: {
+        id: driverId,
+        code: driverId.toUpperCase(),
+        number: 1,
+        givenName: driverId,
+        familyName: driverId,
+        fullName: driverId,
+        nationality: 'Test',
+        teamColor: '#27F4D2',
+        teamName: 'Merc',
+      },
+      constructor: { id: 'merc', name: 'Merc', shortName: 'Merc', nationality: 'DE', color: '#27F4D2' },
+      grid: position,
+      laps: 50,
+      status: 'Finished',
+      timeFormatted: null,
+      fastestLapRank: null,
+      fastestLapTime: null,
+      averageSpeed: null,
+      positionsGained: 0,
+    });
+
+    const gp = [
+      { round: 1, raceName: 'R1', results: [mkEntry('ant', 2, 18), mkEntry('ver', 1, 25)] },
+      { round: 2, raceName: 'R2', results: [mkEntry('ant', 1, 25), mkEntry('ver', 3, 15)] },
+      { round: 3, raceName: 'R3', results: [mkEntry('ant', 1, 25), mkEntry('ver', 1, 25)] },
+    ];
+    const sprints = [
+      { round: 1, raceName: 'R1S', results: [mkEntry('ant', 1, 8)] },
+      { round: 2, raceName: 'R2S', results: [mkEntry('ant', 1, 8)] },
+    ];
+
+    const feats = buildPreRoundFeatures(gp, sprints, 2);
+    expect(feats.pointsByDriver.get('ant')).toBe(26); // 18 GP + 8 sprint from R1 ONLY
+    expect(feats.winsByDriver.get('ant') ?? 0).toBe(0);
+    expect(feats.recentFormByDriver.get('ant')).toEqual([2]);
+    expect(feats.winsByDriver.get('ver')).toBe(1);
+    expect(feats.pointsByDriver.get('ver')).toBe(25);
   });
 });

@@ -10,6 +10,7 @@ import {
   SessionSummaryResponseSchema,
   SessionsResponseSchema,
   TelemetryResponseSchema,
+  TrackOutlineResponseSchema,
   type CalendarResponse,
   type ConstructorStandingsResponse,
   type DriverStandingsResponse,
@@ -20,6 +21,7 @@ import {
   type SessionSummaryResponse,
   type SessionsResponse,
   type TelemetryResponse,
+  type TrackOutlineResponse,
 } from '@shared/schemas';
 import {
   PredictionApiResponseSchema,
@@ -39,7 +41,9 @@ export const queryKeys = {
   results: (season: number, round: number) => ['results', season, round] as const,
   sessions: (year: number) => ['sessions', year] as const,
   sessionSummary: (key: number) => ['session-summary', key] as const,
-  telemetry: (key: number, driver: number) => ['telemetry', key, driver] as const,
+  telemetry: (key: number, driver: number, lap?: number | null) =>
+    ['telemetry', key, driver, lap ?? 'all'] as const,
+  trackOutline: (year: number, date: string) => ['track-outline', year, date] as const,
   prediction: (season: number, round: number, target: PredictionTarget) =>
     ['prediction', season, round, target] as const,
   health: () => ['health'] as const,
@@ -117,14 +121,19 @@ export function useSessionSummary(sessionKey: number | null): UseQueryResult<Ses
 
 export function useTelemetry(
   sessionKey: number | null,
-  driverNumber: number | null
+  driverNumber: number | null,
+  lapNumber?: number | null
 ): UseQueryResult<TelemetryResponse> {
+  const hasLap = lapNumber !== undefined && lapNumber !== null && lapNumber > 0;
   return useQuery({
-    queryKey: queryKeys.telemetry(sessionKey ?? 0, driverNumber ?? 0),
-    enabled: sessionKey !== null && driverNumber !== null,
+    queryKey: queryKeys.telemetry(sessionKey ?? 0, driverNumber ?? 0, lapNumber),
+    enabled:
+      sessionKey !== null &&
+      driverNumber !== null &&
+      (lapNumber === undefined || hasLap),
     queryFn: ({ signal }) =>
       apiGet(
-        `/live/session/${sessionKey}/telemetry?driver=${driverNumber}`,
+        `/live/session/${sessionKey}/telemetry?driver=${driverNumber}${hasLap ? `&lap=${lapNumber}` : ''}`,
         TelemetryResponseSchema,
         { signal }
       ),
@@ -146,6 +155,26 @@ export function usePrediction(
       }),
     staleTime: 5 * 60_000,
     retry: 1,
+  });
+}
+
+export function useTrackOutline(
+  year: number,
+  date: string | null,
+  country?: string,
+  enabled = true
+): UseQueryResult<TrackOutlineResponse> {
+  return useQuery({
+    queryKey: queryKeys.trackOutline(year, date ?? ''),
+    enabled: enabled && Boolean(date),
+    queryFn: ({ signal }) =>
+      apiGet(
+        `/live/track-outline?year=${year}&date=${encodeURIComponent(date ?? '')}${country ? `&country=${encodeURIComponent(country)}` : ''}`,
+        TrackOutlineResponseSchema,
+        { signal }
+      ),
+    staleTime: Infinity,
+    retry: 0,
   });
 }
 

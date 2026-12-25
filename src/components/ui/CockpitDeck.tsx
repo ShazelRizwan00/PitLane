@@ -21,7 +21,6 @@ export function CockpitDeck({
   const brake = sample?.brake ?? 0;
   const gear = sample?.gear ?? 0;
   const rpm = sample?.rpm ?? 0;
-  const drsOpen = (sample?.drs ?? 0) >= 10;
 
   // Map 7,500–12,600 RPM across 15 LEDs (5 green, 5 crimson, 5 cyan), falling back to speed if RPM is 0
   const rpmRatio =
@@ -71,13 +70,6 @@ export function CockpitDeck({
         </div>
 
         <div className="flex items-center gap-2">
-          <span
-            className={`num rounded-[2px] border px-2 py-0.5 text-[9.5px] font-medium ${
-              drsOpen ? 'border-cyan/60 bg-cyan/15 text-cyan' : 'border-line text-ash-dim'
-            }`}
-          >
-            {drsOpen ? 'DRS OPEN' : 'DRS CLOSED'}
-          </span>
           <span
             className={`num rounded-[2px] border px-2 py-0.5 text-[9.5px] font-medium ${
               brakePct > 0 ? 'border-accent/60 bg-accent/15 text-accent' : 'border-line text-ash-dim'

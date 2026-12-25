@@ -1,11 +1,12 @@
 import { motion, useReducedMotion } from 'motion/react';
-import { useId, useState } from 'react';
+import { useState } from 'react';
 
 export interface Series {
   id: string;
   label: string;
   color: string;
   values: number[];
+  strokeDasharray?: string;
 }
 
 /**
@@ -21,7 +22,6 @@ export function PointsChart({
   showLegend?: boolean;
 }) {
   const reduce = useReducedMotion();
-  const gradientId = useId();
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const visible = series.filter((entry) => entry.values.length > 1);
 
@@ -75,20 +75,6 @@ export function PointsChart({
         onPointerMove={(event) => handleMove(event.clientX, event.currentTarget.getBoundingClientRect())}
         onPointerLeave={() => setHoverIndex(null)}
       >
-        <defs>
-          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#ff1e32" stopOpacity={0.14} />
-            <stop offset="100%" stopColor="#ff1e32" stopOpacity={0} />
-          </linearGradient>
-          <filter id={`${gradientId}-glow`} x="-10%" y="-10%" width="120%" height="120%">
-            <feGaussianBlur stdDeviation="2.2" result="blur" />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
-        </defs>
-
         {gridLines.map((ratio) => {
           const y = padding.top + plotHeight - ratio * plotHeight;
           return (
@@ -111,30 +97,30 @@ export function PointsChart({
 
         {visible.map((entry, seriesIndex) => {
           const points = entry.values.map((value, index) => `${xAt(index)},${yAt(value)}`).join(' ');
-          const areaPoints = `${xAt(0)},${padding.top + plotHeight} ${points} ${xAt(entry.values.length - 1)},${padding.top + plotHeight}`;
           const activeVal = hoverIndex !== null ? entry.values[hoverIndex] : undefined;
           return (
             <g key={entry.id}>
-              {seriesIndex === 0 ? <polygon points={areaPoints} fill={`url(#${gradientId})`} /> : null}
               <motion.polyline
                 points={points}
                 fill="none"
                 stroke={entry.color}
-                strokeWidth={seriesIndex === 0 ? 2.2 : 1.5}
+                strokeWidth={seriesIndex === 0 ? 2.4 : 1.7}
+                strokeDasharray={entry.strokeDasharray}
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                filter={seriesIndex === 0 ? `url(#${gradientId}-glow)` : undefined}
-                opacity={seriesIndex === 0 ? 1 : 0.85}
+                opacity={seriesIndex === 0 ? 1 : 0.88}
                 initial={reduce ? undefined : { pathLength: 0 }}
                 whileInView={reduce ? undefined : { pathLength: 1 }}
                 viewport={{ once: true }}
-                transition={{ duration: 1.35, ease: [0.16, 1, 0.3, 1], delay: seriesIndex * 0.06 }}
+                transition={{ duration: 1.2, ease: [0.16, 1, 0.3, 1], delay: seriesIndex * 0.06 }}
               />
               <circle
                 cx={xAt(entry.values.length - 1)}
                 cy={yAt(entry.values[entry.values.length - 1] ?? 0)}
-                r={2.5}
-                fill={entry.color}
+                r={entry.strokeDasharray ? 3 : 2.6}
+                fill={entry.strokeDasharray ? '#04060e' : entry.color}
+                stroke={entry.strokeDasharray ? entry.color : undefined}
+                strokeWidth={entry.strokeDasharray ? 1.5 : undefined}
               />
               {hoverIndex !== null && activeVal !== undefined ? (
                 <circle
@@ -142,7 +128,7 @@ export function PointsChart({
                   cy={yAt(activeVal)}
                   r={4}
                   fill={entry.color}
-                  stroke="#050608"
+                  stroke="#04060e"
                   strokeWidth={1.5}
                 />
               ) : null}

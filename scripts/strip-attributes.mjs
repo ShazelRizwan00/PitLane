@@ -14,7 +14,7 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { prune } from '@gltf-transform/functions';
 import { statSync } from 'node:fs';
 
-const DROP = ['TANGENT', 'TEXCOORD_1'];
+const DROP = ['TANGENT', 'TEXCOORD_1', 'TEXCOORD_2', 'TEXCOORD_3'];
 
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 

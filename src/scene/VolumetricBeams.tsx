@@ -1,5 +1,7 @@
-import { useMemo } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
+import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import * as THREE from 'three';
+import type { TransitionFrame } from './carTransition';
 
 const BEAM_VERTEX = /* glsl */ `
   varying vec2 vUv;
@@ -50,7 +52,10 @@ function SingleBeam({
   height = 8.5,
   color,
   opacity = 0.12,
-}: BeamSpec) {
+  transitionRef,
+}: BeamSpec & { transitionRef?: RefObject<TransitionFrame> }) {
+  const invalidate = useThree((state) => state.invalidate);
+  const lastAppliedScale = useRef(1);
   const material = useMemo(
     () =>
       new THREE.ShaderMaterial({
@@ -65,8 +70,30 @@ function SingleBeam({
           uOpacity: { value: opacity },
         },
       }),
-    [color, opacity]
+    []
   );
+
+  useEffect(() => {
+    (material.uniforms.uColor!.value as THREE.Color).set(color);
+    const scale = transitionRef?.current.active ? transitionRef.current.beamScale : 1;
+    material.uniforms.uOpacity!.value = opacity * scale;
+    lastAppliedScale.current = scale;
+  }, [color, opacity, material, transitionRef]);
+
+  useEffect(() => {
+    return () => material.dispose();
+  }, [material]);
+
+  useFrame(() => {
+    const frame = transitionRef?.current;
+    if (!frame) return;
+    const scale = frame.active ? frame.beamScale : 1;
+    if (Math.abs(scale - lastAppliedScale.current) > 0.002) {
+      material.uniforms.uOpacity!.value = opacity * scale;
+      lastAppliedScale.current = scale;
+      if (frame.active) invalidate();
+    }
+  });
 
   return (
     <mesh position={position} rotation={rotation} material={material} renderOrder={2}>
@@ -77,13 +104,19 @@ function SingleBeam({
 
 /**
  * Atmospheric Fresnel-faded volumetric spotlight shafts.
- * Zero continuous render loop cost.
+ * Updates uniforms in place on car/era switch — zero shader recompilation.
  */
-export function VolumetricBeams({ beams }: { beams: BeamSpec[] }) {
+export function VolumetricBeams({
+  beams,
+  transitionRef,
+}: {
+  beams: BeamSpec[];
+  transitionRef?: RefObject<TransitionFrame>;
+}) {
   return (
     <group>
       {beams.map((beam, index) => (
-        <SingleBeam key={index} {...beam} />
+        <SingleBeam key={index} {...beam} transitionRef={transitionRef} />
       ))}
     </group>
   );

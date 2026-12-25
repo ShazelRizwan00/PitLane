@@ -5,31 +5,37 @@ import * as THREE from 'three';
 import type { TierSettings } from './quality';
 
 /**
- * The lens.
+ * The cinema lens.
  *
- * Everything here is a named constant so the look can be argued about with
- * numbers instead of adjectives. Bloom is deliberately *threshold*-driven, not
- * selective: the scene only puts pixels above `BLOOM_THRESHOLD` where light is
- * genuinely emitted — the W17's rear light and brake discs (raised to HDR
- * emissive on load) and the showroom platform ring. Bodywork highlights sit
- * below it, so paint stays paint.
+ * Bloom is deliberately threshold-driven so paint stays crisp while emitted
+ * HDR highlights (rear lights, molten brake rotors, titanium sparks, cathedral
+ * light blades, vertical monolith slits, and laser cut-line) radiate cleanly.
+ * Chromatic aberration engages strictly during Velocity 330 mode so static
+ * 4K studio decals stay razor-sharp.
  */
 export const POST = {
-  bloomIntensity: 0.66,
-  bloomThreshold: 1.28,
-  bloomSmoothing: 0.2,
-  bloomRadius: 0.75,
+  bloomIntensity: 0.72,
+  bloomThreshold: 1.2,
+  bloomSmoothing: 0.22,
+  bloomRadius: 0.78,
   bokehScale: 2.1,
   focusDistance: 9.2,
   focusRange: 5.4,
-  aberration: 0.00045,
-  vignetteOffset: 0.28,
-  vignetteDarkness: 0.56,
+  aberration: 0.0007,
+  noiseOpacity: 0.024,
+  vignetteOffset: 0.26,
+  vignetteDarkness: 0.58,
 } as const;
 
-export function ScenePost({ settings }: { settings: TierSettings }) {
+export function ScenePost({
+  settings,
+  velocityMode = false,
+}: {
+  settings: TierSettings;
+  velocityMode?: boolean;
+}) {
   const aberrationOffset = useMemo(
-    () => new THREE.Vector2(POST.aberration, POST.aberration),
+    () => new THREE.Vector2(POST.aberration, POST.aberration * 0.6),
     []
   );
 
@@ -57,8 +63,8 @@ export function ScenePost({ settings }: { settings: TierSettings }) {
           resolutionScale={settings.dofScale}
         />
       ) : null}
-      {settings.chromaticAberration ? (
-        <ChromaticAberration offset={aberrationOffset} radialModulation modulationOffset={0.35} />
+      {velocityMode ? (
+        <ChromaticAberration offset={aberrationOffset} radialModulation modulationOffset={0.32} />
       ) : null}
       <Vignette
         offset={POST.vignetteOffset}

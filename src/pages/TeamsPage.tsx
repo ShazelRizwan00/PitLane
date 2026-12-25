@@ -16,11 +16,13 @@ import {
 import { Reveal, Words } from '@/motion/Reveal';
 import { formatPoints } from '@/lib/format';
 import { ViewportCanvasGate } from '@/scene/ViewportCanvasGate';
+import { useSelectedCar } from '@/scene/modelMode';
 
 const TelemetryCarScene = lazy(() => import('@/scene/TelemetryCarScene'));
 
 export function TeamsPage() {
   const reduce = useReducedMotion();
+  const { carId, spec: activeCar } = useSelectedCar();
   const [searchParams, setSearchParams] = useSearchParams();
   const constructors = useConstructorStandings();
   const drivers = useDriverStandings();
@@ -58,7 +60,7 @@ export function TeamsPage() {
               <Suspense fallback={null}>
                 <TelemetryCarScene
                   mode="constructor"
-                  carId="rb22"
+                  carId={carId}
                   teamColor={activeTeam.constructor.color}
                   reducedMotion={Boolean(reduce)}
                 />
@@ -82,7 +84,7 @@ export function TeamsPage() {
               </div>
 
               <span className="num rounded-[3px] border border-line bg-ink/80 px-3 py-1.5 text-[11px] font-medium text-ash">
-                2026 RB22 Garage
+                {activeCar.year} {activeCar.shortName} Garage
               </span>
             </div>
 

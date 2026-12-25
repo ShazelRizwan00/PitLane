@@ -1,3 +1,5 @@
+import { useCallback, useEffect, useState } from 'react';
+
 /**
  * Quality tiers for the hero stage.
  *
@@ -69,6 +71,84 @@ export const QUALITY_TIERS: readonly QualityTier[] = [
   'reduced',
   'reduced-motion',
 ];
+
+export type QualityPreference = 'auto' | 'cinematic' | 'standard' | 'reduced';
+
+export const QUALITY_PREFERENCES: readonly QualityPreference[] = [
+  'auto',
+  'cinematic',
+  'standard',
+  'reduced',
+];
+
+export const QUALITY_LABELS: Record<
+  QualityPreference,
+  { label: string; short: string; detail: string }
+> = {
+  auto: { label: 'Auto', short: 'Auto', detail: 'Adapts automatically to live FPS' },
+  cinematic: { label: 'High', short: 'High', detail: '1.25× DPR · 4K decals · bloom & reflections' },
+  standard: { label: 'Medium', short: 'Med', detail: '1× DPR · 4K decals · bloom & reflections' },
+  reduced: { label: 'Low', short: 'Low', detail: '1× DPR · fast LOD · no post-FX (max FPS)' },
+};
+
+const QUALITY_PREF_KEY = 'pitlane:quality-pref';
+const QUALITY_PREF_EVENT = 'pitlane:quality-change';
+
+export function isQualityPreference(value: unknown): value is QualityPreference {
+  return (
+    value === 'auto' ||
+    value === 'cinematic' ||
+    value === 'standard' ||
+    value === 'reduced'
+  );
+}
+
+export function readStoredQualityPreference(): QualityPreference {
+  if (typeof window === 'undefined') return 'auto';
+  try {
+    const raw = window.localStorage.getItem(QUALITY_PREF_KEY);
+    return isQualityPreference(raw) ? raw : 'auto';
+  } catch {
+    return 'auto';
+  }
+}
+
+export function useQualityPreference(): {
+  preference: QualityPreference;
+  setPreference: (next: QualityPreference) => void;
+} {
+  const [preference, setPreferenceState] = useState<QualityPreference>(readStoredQualityPreference);
+
+  useEffect(() => {
+    const onCustom = (event: Event) => {
+      const next = (event as CustomEvent<unknown>).detail;
+      if (isQualityPreference(next)) setPreferenceState(next);
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === QUALITY_PREF_KEY && isQualityPreference(event.newValue)) {
+        setPreferenceState(event.newValue);
+      }
+    };
+    window.addEventListener(QUALITY_PREF_EVENT, onCustom);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(QUALITY_PREF_EVENT, onCustom);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
+
+  const setPreference = useCallback((next: QualityPreference) => {
+    setPreferenceState(next);
+    try {
+      window.localStorage.setItem(QUALITY_PREF_KEY, next);
+    } catch {
+      // Storage unavailable (private browsing / sandboxed iframe).
+    }
+    window.dispatchEvent(new CustomEvent(QUALITY_PREF_EVENT, { detail: next }));
+  }, []);
+
+  return { preference, setPreference };
+}
 
 /**
  * Starting tier. Reduced motion wins outright: it is a stated preference, not a

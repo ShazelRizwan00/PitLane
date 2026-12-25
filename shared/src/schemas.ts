@@ -193,6 +193,8 @@ export type TelemetryPoint = z.infer<typeof TelemetryPointSchema>;
 export const TelemetrySeriesSchema = z.object({
   driverNumber: z.number().int(),
   sessionKey: z.number().int(),
+  lapNumber: z.number().int().nullable().optional(),
+  invalidSensorCount: z.number().int().optional(),
   points: z.array(TelemetryPointSchema),
   maxSpeed: z.number(),
   averageSpeed: z.number(),
@@ -235,7 +237,7 @@ export const WeatherSchema = z.object({
 export type Weather = z.infer<typeof WeatherSchema>;
 
 export const SessionResultRowSchema = z.object({
-  position: z.number().int(),
+  position: z.number().int().nullable(),
   driverNumber: z.number().int(),
   numberOfLaps: z.number().int(),
   dnf: z.boolean(),
@@ -339,6 +341,22 @@ export const TelemetryResponseSchema = z.object({
   meta: SourceMetaSchema,
 });
 export type TelemetryResponse = z.infer<typeof TelemetryResponseSchema>;
+
+export const TrackOutlinePointSchema = z.object({
+  x: z.number(),
+  y: z.number(),
+});
+export type TrackOutlinePoint = z.infer<typeof TrackOutlinePointSchema>;
+
+export const TrackOutlineResponseSchema = z.object({
+  sessionKey: z.number().int().nullable(),
+  circuitShortName: z.string().nullable(),
+  driverNumber: z.number().int().nullable(),
+  lapNumber: z.number().int().nullable(),
+  points: z.array(TrackOutlinePointSchema),
+  meta: SourceMetaSchema,
+});
+export type TrackOutlineResponse = z.infer<typeof TrackOutlineResponseSchema>;
 
 export const HealthResponseSchema = z.object({
   status: z.enum(['ok', 'degraded']),

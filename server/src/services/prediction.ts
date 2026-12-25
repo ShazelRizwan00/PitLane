@@ -11,9 +11,10 @@ import {
 import { TtlCache } from '../cache/ttl';
 import { notFound } from '../lib/errors';
 import type { Repo } from '../db/repo';
+import { createMockProvider } from '../predict/mock';
 import type { SeasonService } from './season';
 import { metaFrom } from './season';
-import type { SourceMeta } from '../../../shared/src/schemas';
+import type { SourceMeta, SeasonRoundResults } from '../../../shared/src/schemas';
 import type { AppConfig } from '../config';
 
 export interface PredictionEvaluation {
@@ -40,6 +41,51 @@ function requestHash(request: PredictionRequest): string {
   return createHash('sha256').update(JSON.stringify(request)).digest('hex').slice(0, 24);
 }
 
+/**
+ * Computes driver points (GP + Sprint), GP wins, and recent finishing form
+ * strictly from rounds *before* `targetRound` to prevent target leakage.
+ */
+export function buildPreRoundFeatures(
+  seasonResults: SeasonRoundResults[],
+  seasonSprints: SeasonRoundResults[],
+  targetRound: number
+): {
+  pointsByDriver: Map<string, number>;
+  winsByDriver: Map<string, number>;
+  recentFormByDriver: Map<string, number[]>;
+} {
+  const pointsByDriver = new Map<string, number>();
+  const winsByDriver = new Map<string, number>();
+  const recentFormByDriver = new Map<string, number[]>();
+
+  const priorGp = [...seasonResults]
+    .filter((r) => r.round < targetRound)
+    .sort((a, b) => a.round - b.round);
+
+  for (const completed of priorGp) {
+    for (const entry of completed.results) {
+      const id = entry.driver.id;
+      pointsByDriver.set(id, (pointsByDriver.get(id) ?? 0) + entry.points);
+      if (entry.position === 1) {
+        winsByDriver.set(id, (winsByDriver.get(id) ?? 0) + 1);
+      }
+      const series = recentFormByDriver.get(id) ?? [];
+      series.push(entry.position);
+      recentFormByDriver.set(id, series);
+    }
+  }
+
+  for (const sprint of seasonSprints) {
+    if (sprint.round >= targetRound) continue;
+    for (const entry of sprint.results) {
+      const id = entry.driver.id;
+      pointsByDriver.set(id, (pointsByDriver.get(id) ?? 0) + entry.points);
+    }
+  }
+
+  return { pointsByDriver, winsByDriver, recentFormByDriver };
+}
+
 export function createPredictionService(deps: {
   config: AppConfig;
   repo: Repo;
@@ -61,24 +107,23 @@ export function createPredictionService(deps: {
     round: number,
     target: PredictionTarget
   ): Promise<PredictionRequest> => {
-    const [calendar, results, standings, seasonResults] = await Promise.all([
+    const [calendar, results, standings, seasonResults, seasonSprints] = await Promise.all([
       season.calendar(season_),
       season.results(season_, round).catch(() => null),
       season.driverStandings(season_),
       season.seasonResults(season_),
+      season.seasonSprints(season_).catch(() => ({ value: [] as SeasonRoundResults[] })),
     ]);
 
     const race = calendar.value.find((candidate) => candidate.round === round);
     if (!race) throw notFound(`Round ${round} does not exist in the ${season_} calendar.`);
 
-    const recentFormByDriver = new Map<string, number[]>();
-    for (const completed of [...seasonResults.value].sort((a, b) => a.round - b.round)) {
-      for (const entry of completed.results) {
-        const series = recentFormByDriver.get(entry.driver.id) ?? [];
-        series.push(entry.position);
-        recentFormByDriver.set(entry.driver.id, series);
-      }
-    }
+    // Strict pre-round cutoff: never leak round >= targetRound results into inputs.
+    const { pointsByDriver, winsByDriver, recentFormByDriver } = buildPreRoundFeatures(
+      seasonResults.value,
+      seasonSprints.value,
+      round
+    );
 
     const gridByDriver = new Map<string, number>();
     for (const entry of results?.value.results ?? []) {
@@ -102,8 +147,8 @@ export function createPredictionService(deps: {
         constructorId: standing.constructor.id,
         constructorName: standing.constructor.name,
         gridPosition: gridByDriver.get(standing.driver.id) ?? null,
-        points: standing.points,
-        wins: standing.wins,
+        points: pointsByDriver.get(standing.driver.id) ?? 0,
+        wins: winsByDriver.get(standing.driver.id) ?? 0,
         recentForm: (recentFormByDriver.get(standing.driver.id) ?? []).slice(-5),
       })),
       context: {
@@ -120,7 +165,7 @@ export function createPredictionService(deps: {
 
     evaluate: async ({ season: season_, round, target, force }) => {
       const info = providerInfo();
-      const history = repo.listPredictionRuns({ season: season_, round, target, limit: 8 });
+      const history = repo.listPredictionRuns({ season: season_, round, target, limit: 20 });
 
       if (!info.configured) {
         return {
@@ -141,25 +186,57 @@ export function createPredictionService(deps: {
       const cacheKey = `prediction:${provider.id}:${hash}`;
       const cached = cache.peek<PredictionResult>(cacheKey);
       let prediction: PredictionResult;
+      let fallbackMessage: string | null = null;
+      let usedFallback = false;
 
       if (cached && !force) {
         prediction = cached;
       } else {
-        prediction = await provider.predict(request);
-        cache.set(cacheKey, prediction, RESULT_TTL);
-        repo.savePredictionRun({ requestHash: hash, result: prediction });
+        try {
+          prediction = await provider.predict(request);
+          cache.set(cacheKey, prediction, RESULT_TTL);
+          // Re-runs append under a unique suffix so earlier pre-race records are never overwritten.
+          const saveHash = force ? `${hash}:rerun:${Date.now()}` : hash;
+          repo.savePredictionRun({ requestHash: saveHash, result: prediction });
+        } catch {
+          const archived =
+            repo.readLatestPredictionResult({ season: season_, round, target, provider: provider.id }) ??
+            repo.readLatestPredictionResult({ season: season_, round, target });
+          if (archived) {
+            prediction = archived;
+            usedFallback = true;
+            fallbackMessage = force
+              ? 'Live model offline — showing archived snapshot.'
+              : 'Archived snapshot (live model offline).';
+          } else {
+            const mock = createMockProvider(config.PREDICTION_MODEL_VERSION);
+            prediction = await mock.predict(request);
+            usedFallback = true;
+            fallbackMessage = 'Baseline heuristic forecast (live model offline).';
+          }
+        }
       }
 
-      const nextHistory = repo.listPredictionRuns({ season: season_, round, target, limit: 8 });
+      const nextHistory = repo.listPredictionRuns({ season: season_, round, target, limit: 20 });
 
       return {
         prediction,
         history: nextHistory,
-        provider: info,
-        message: prediction.isMock
-          ? 'Served by the built-in baseline heuristic. Connect your model to replace these numbers.'
-          : null,
-        meta: metaFrom('MISS', prediction.isMock ? 'mock' : 'derived'),
+        provider: usedFallback
+          ? {
+              ...info,
+              isMock: prediction.isMock,
+              label: prediction.isMock
+                ? 'Baseline heuristic (archived fallback)'
+                : `Archived snapshot (${prediction.modelVersion})`,
+            }
+          : info,
+        message:
+          fallbackMessage ??
+          (prediction.isMock
+            ? 'Served by the built-in baseline heuristic. Connect your model to replace these numbers.'
+            : null),
+        meta: metaFrom(usedFallback ? 'STALE' : 'MISS', prediction.isMock ? 'mock' : 'derived'),
       };
     },
   };

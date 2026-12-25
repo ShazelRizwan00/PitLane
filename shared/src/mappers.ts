@@ -286,15 +286,44 @@ export function mapOpenF1Lap(raw: OpenF1Lap): Lap {
   };
 }
 
-/** OpenF1 mixes numbers and `"+1 LAP"` strings for gaps. */
-function parseGap(value: number | string | null | undefined): { value: number | null; label: string } {
+/** OpenF1 mixes numbers and `"+1 LAP"` / `"+2 LAPS"` / `"DNF"` strings for gaps. */
+export function parseGap(value: number | string | null | undefined): { value: number | null; label: string } {
   if (value === null || value === undefined) return { value: null, label: '—' };
-  if (typeof value === 'number') return { value, label: value === 0 ? 'LEADER' : `+${value.toFixed(3)}` };
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return { value: null, label: '—' };
+    return { value, label: value === 0 ? 'LEADER' : `+${value.toFixed(3)}` };
+  }
   const text = value.trim();
   if (text.length === 0) return { value: null, label: '—' };
-  const parsed = Number.parseFloat(text);
-  if (Number.isNaN(parsed)) return { value: null, label: text.toUpperCase() };
-  return { value: parsed, label: parsed === 0 ? 'LEADER' : `+${parsed.toFixed(3)}` };
+
+  const lapMatch = /^([+-]?\d+)\s*laps?$/i.exec(text);
+  if (lapMatch?.[1]) {
+    const count = Math.abs(Number.parseInt(lapMatch[1], 10));
+    return { value: null, label: count === 1 ? '+1 lap' : `+${count} laps` };
+  }
+
+  const upper = text.toUpperCase();
+  if (upper === 'DNF' || upper === 'DNS' || upper === 'DSQ' || upper === 'NC' || upper === 'RET') {
+    return { value: null, label: upper };
+  }
+  if (upper === 'LEADER' || upper === 'LAP 1') {
+    return { value: 0, label: 'LEADER' };
+  }
+
+  if (/^[+-]?\d+(\.\d+)?$/.test(text)) {
+    const parsed = Number.parseFloat(text);
+    if (Number.isFinite(parsed)) {
+      return { value: parsed, label: parsed === 0 ? 'LEADER' : `+${parsed.toFixed(3)}` };
+    }
+  }
+
+  return { value: null, label: upper };
+}
+
+/** Extract lap count from formatted labels such as `"+1 lap"` or `"+2 laps"`. */
+export function parseLapsDown(label: string): number | null {
+  const match = /^\+?(\d+)\s*laps?$/i.exec(label.trim());
+  return match?.[1] ? Number.parseInt(match[1], 10) : null;
 }
 
 export function mapOpenF1Interval(raw: OpenF1Interval): Interval {
@@ -339,9 +368,24 @@ export function mapOpenF1SessionResult(raw: OpenF1SessionResult): SessionResultR
     ? raw.duration.find((value): value is number => typeof value === 'number') ?? null
     : null;
   const gapSource = Array.isArray(raw.gap_to_leader) ? raw.gap_to_leader.find((entry) => entry !== null) ?? null : raw.gap_to_leader;
-  const gap = parseGap(gapSource);
+  const position =
+    typeof raw.position === 'number' && Number.isFinite(raw.position) && raw.position > 0
+      ? raw.position
+      : null;
+
+  let gap: { value: number | null; label: string };
+  if (raw.dsq) {
+    gap = { value: null, label: 'DSQ' };
+  } else if (raw.dns) {
+    gap = { value: null, label: 'DNS' };
+  } else if (raw.dnf) {
+    gap = { value: null, label: 'DNF' };
+  } else {
+    gap = parseGap(gapSource);
+  }
+
   return {
-    position: raw.position,
+    position,
     driverNumber: raw.driver_number,
     numberOfLaps: raw.number_of_laps,
     dnf: raw.dnf,
@@ -353,9 +397,12 @@ export function mapOpenF1SessionResult(raw: OpenF1SessionResult): SessionResultR
   };
 }
 
-/** OpenF1 emits provisional rows with a null position; those are not results yet. */
+/** Retain classified finishers plus DNF/DNS/DSQ rows so the full grid is preserved. */
 export function isRankedSessionResult(raw: OpenF1SessionResult): boolean {
-  return typeof raw.position === 'number' && Number.isFinite(raw.position) && raw.position > 0;
+  return (
+    (typeof raw.position === 'number' && Number.isFinite(raw.position) && raw.position > 0) ||
+    Boolean(raw.dnf || raw.dns || raw.dsq)
+  );
 }
 
 /** Last sample per driver wins: OpenF1 returns the full time series. */
@@ -366,6 +413,20 @@ export function latestIntervalsPerDriver(rows: OpenF1Interval[]): Interval[] {
     if (!existing || existing.date <= row.date) byDriver.set(row.driver_number, row);
   }
   return [...byDriver.values()].map(mapOpenF1Interval);
+}
+
+/**
+ * Clamp invalid sensor-offline sentinels emitted by OpenF1 (e.g. `104` on
+ * throttle and brake when a car is idle or powered down).
+ */
+export function sanitizePercentSensor(raw: number | null | undefined): { value: number; invalid: boolean } {
+  if (raw === null || raw === undefined || !Number.isFinite(raw)) {
+    return { value: 0, invalid: false };
+  }
+  if (raw < 0 || raw > 100) {
+    return { value: 0, invalid: true };
+  }
+  return { value: raw, invalid: false };
 }
 
 export function mapTelemetryPoints(rows: OpenF1CarData[]): {
@@ -382,14 +443,14 @@ export function mapTelemetryPoints(rows: OpenF1CarData[]): {
   const first = rows[0];
   const startMs = first ? new Date(first.date).getTime() : 0;
   return rows.map((row) => ({
-    t: Math.max(0, Math.round((new Date(row.date).getTime() - startMs) / 100) / 10),
+    t: Math.max(0, Math.round(new Date(row.date).getTime() - startMs) / 1000),
     date: row.date,
-    speed: row.speed,
-    throttle: row.throttle,
-    brake: row.brake,
-    gear: row.n_gear,
-    drs: row.drs,
-    rpm: row.rpm,
+    speed: row.speed ?? 0,
+    throttle: sanitizePercentSensor(row.throttle).value,
+    brake: sanitizePercentSensor(row.brake).value,
+    gear: row.n_gear ?? 0,
+    drs: row.drs ?? 0,
+    rpm: row.rpm ?? 0,
   }));
 }
 

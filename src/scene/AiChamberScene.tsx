@@ -8,7 +8,8 @@ import { GlbCar, SceneErrorBoundary } from './carAsset';
 import { F1Car } from './F1Car';
 import { LaserScanPlane } from './LaserScanPlane';
 import { DEFAULT_LIVERY } from './livery';
-import { carPathFor, useCarModel } from './modelMode';
+import { CAR_ROSTER, DEFAULT_CAR_ID, carPathFor, useCarModel, type CarId } from './modelMode';
+import { useQualityPreference } from './quality';
 import { ReflectiveFloor } from './ReflectiveFloor';
 import { StudioEnvironment } from './StudioEnvironment';
 import { VolumetricBeams, type BeamSpec } from './VolumetricBeams';
@@ -183,6 +184,7 @@ function ChamberRig({
 }
 
 export interface AiChamberSceneProps {
+  carId?: CarId;
   accentColor?: string;
   scanTrigger?: number;
   xray?: boolean;
@@ -190,18 +192,26 @@ export interface AiChamberSceneProps {
 }
 
 /**
- * Setpiece 2 — Full-Bleed Solo RB22 AI Neural Telemetry Chamber.
- * Uses mobile LOD (~58k tris) and DPR 1 for locked 60fps on normal devices.
+ * Setpiece 2 — Full-Bleed Solo Red Bull AI Neural Telemetry Chamber.
+ * Uses mobile LOD and DPR 1 for locked 60fps on normal devices.
  */
 export default function AiChamberScene({
+  carId = DEFAULT_CAR_ID,
   accentColor = '#1ec8ff',
   scanTrigger = 0,
   xray = false,
   reducedMotion = false,
 }: AiChamberSceneProps) {
   const model = useCarModel();
-  const modelPath = carPathFor('rb22', 'mobile');
-  const desktop = model.width >= 768 && !reducedMotion;
+  const { preference } = useQualityPreference();
+  const spec = CAR_ROSTER[carId];
+  const modelPath = carPathFor(carId, 'mobile');
+  const highFx =
+    preference === 'reduced'
+      ? false
+      : preference === 'cinematic' || preference === 'standard'
+        ? !reducedMotion
+        : model.width >= 768 && !reducedMotion;
 
   return (
     <Canvas
@@ -224,12 +234,21 @@ export default function AiChamberScene({
         accentColor={accentColor}
         scanTrigger={scanTrigger}
         reducedMotion={reducedMotion}
-        reflective={desktop}
+        reflective={highFx}
       />
       <Suspense fallback={<F1Car livery={DEFAULT_LIVERY} />}>
         {model.mode === 'glb' ? (
           <SceneErrorBoundary fallback={<F1Car livery={DEFAULT_LIVERY} />}>
-            <GlbCar path={modelPath} lod="mobile" xray={xray} publishDiagnostics={false} />
+            <GlbCar
+              key={modelPath}
+              path={modelPath}
+              lod="mobile"
+              modelTitle={spec.title}
+              frontFacing={spec.frontFacing}
+              xray={xray}
+              xrayAccentColor={accentColor}
+              publishDiagnostics={false}
+            />
           </SceneErrorBoundary>
         ) : (
           <F1Car livery={DEFAULT_LIVERY} />
@@ -245,7 +264,7 @@ export default function AiChamberScene({
           color="#000000"
         />
       </Suspense>
-      {desktop ? (
+      {highFx ? (
         <EffectComposer multisampling={0} enableNormalPass={false} frameBufferType={THREE.HalfFloatType}>
           <Bloom
             intensity={0.66}

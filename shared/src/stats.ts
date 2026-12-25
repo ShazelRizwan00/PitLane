@@ -23,24 +23,54 @@ export interface StandingsHistoryInput {
   totalRounds: number;
 }
 
-/** Cumulative points per key, one entry per completed round. */
+/**
+ * Cumulative points per key, one entry per completed GP round,
+ * merging any matching sprint round points on the same round number.
+ */
 export function cumulativePoints(
   results: SeasonRoundResults[],
-  keyOf: (result: RaceResult) => string | null
+  keyOf: (result: RaceResult) => string | null,
+  sprints: SeasonRoundResults[] = []
 ): Map<string, number[]> {
   const history = new Map<string, number[]>();
   const sorted = [...results].sort((a, b) => a.round - b.round);
+  if (sorted.length === 0) return history;
+
+  const gpByRoundKey = new Map<string, number>();
+  const sprintByRoundKey = new Map<string, number>();
+  const keys = new Set<string>();
 
   for (const round of sorted) {
     for (const result of round.results) {
       const key = keyOf(result);
       if (!key) continue;
-      const series = history.get(key) ?? [];
-      const previous = series.length > 0 ? (series[series.length - 1] ?? 0) : 0;
-      series.push(previous + result.points);
-      history.set(key, series);
+      keys.add(key);
+      const rk = `${round.round}:${key}`;
+      gpByRoundKey.set(rk, (gpByRoundKey.get(rk) ?? 0) + result.points);
     }
   }
+
+  for (const sprint of sprints) {
+    for (const result of sprint.results) {
+      const key = keyOf(result);
+      if (!key) continue;
+      keys.add(key);
+      const rk = `${sprint.round}:${key}`;
+      sprintByRoundKey.set(rk, (sprintByRoundKey.get(rk) ?? 0) + result.points);
+    }
+  }
+
+  for (const key of keys) {
+    let running = 0;
+    const series: number[] = [];
+    for (const round of sorted) {
+      const rk = `${round.round}:${key}`;
+      running += (gpByRoundKey.get(rk) ?? 0) + (sprintByRoundKey.get(rk) ?? 0);
+      series.push(Math.round(running * 100) / 100);
+    }
+    history.set(key, series);
+  }
+
   return history;
 }
 

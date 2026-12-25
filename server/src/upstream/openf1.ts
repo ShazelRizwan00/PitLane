@@ -26,6 +26,8 @@ import {
   mapOpenF1SessionResult,
   mapOpenF1Stint,
   mapOpenF1Weather,
+  parseLapsDown,
+  sanitizePercentSensor,
 } from '../../../shared/src/mappers';
 import { downsampleLttb } from '../../../shared/src/downsample';
 import { ApiError } from '../lib/errors';
@@ -42,7 +44,16 @@ export interface OpenF1Client {
   stints: (sessionKey: number) => Promise<Stint[]>;
   weather: (sessionKey: number) => Promise<Weather | null>;
   sessionResult: (sessionKey: number) => Promise<SessionResultRow[]>;
-  telemetry: (sessionKey: number, driverNumber: number) => Promise<TelemetrySeries>;
+  telemetry: (
+    sessionKey: number,
+    driverNumber: number,
+    range?: { fromIso: string; toIso: string; lapNumber?: number }
+  ) => Promise<TelemetrySeries>;
+  location: (
+    sessionKey: number,
+    driverNumber: number,
+    range: { fromIso: string; toIso: string }
+  ) => Promise<{ x: number; y: number; date: string }[]>;
 }
 
 function asArray<T>(payload: unknown, label: string): T[] {
@@ -91,9 +102,18 @@ export function createOpenF1Client(config: AppConfig): OpenF1Client {
     intervals: async (sessionKey) => {
       const rows = asArray<OpenF1Interval>(await get(`/intervals?session_key=${sessionKey}`), 'intervals');
       return latestIntervalsPerDriver(rows).sort((a, b) => {
-        if (a.gapToLeader === null) return -1;
-        if (b.gapToLeader === null) return 1;
-        return a.gapToLeader - b.gapToLeader;
+        // Lead-lap cars with numeric gaps come first (leader 0 at top).
+        if (a.gapToLeader !== null && b.gapToLeader !== null) return a.gapToLeader - b.gapToLeader;
+        if (a.gapToLeader !== null) return -1;
+        if (b.gapToLeader !== null) return 1;
+        // Lapped cars follow in ascending lap-down order.
+        const aLaps = parseLapsDown(a.gapToLeaderLabel);
+        const bLaps = parseLapsDown(b.gapToLeaderLabel);
+        if (aLaps !== null && bLaps !== null) return aLaps - bLaps || a.driverNumber - b.driverNumber;
+        if (aLaps !== null) return -1;
+        if (bLaps !== null) return 1;
+        // Retired / unknown gaps always sort last.
+        return a.driverNumber - b.driverNumber;
       });
     },
 
@@ -115,22 +135,36 @@ export function createOpenF1Client(config: AppConfig): OpenF1Client {
         await get(`/session_result?session_key=${sessionKey}`),
         'session_result'
       );
+      const statusRank = (row: SessionResultRow): number => {
+        if (row.position !== null) return 0;
+        if (row.dnf) return 1;
+        if (row.dns) return 2;
+        if (row.dsq) return 3;
+        return 4;
+      };
       return rows
         .filter(isRankedSessionResult)
         .map(mapOpenF1SessionResult)
-        .sort((a, b) => a.position - b.position);
+        .sort((a, b) => {
+          const rankDiff = statusRank(a) - statusRank(b);
+          if (rankDiff !== 0) return rankDiff;
+          if (a.position !== null && b.position !== null) return a.position - b.position;
+          return b.numberOfLaps - a.numberOfLaps || a.driverNumber - b.driverNumber;
+        });
     },
 
-    telemetry: async (sessionKey, driverNumber) => {
-      const rows = asArray<OpenF1CarData>(
-        await get(`/car_data?session_key=${sessionKey}&driver_number=${driverNumber}`),
-        'car_data'
-      );
+    telemetry: async (sessionKey, driverNumber, range) => {
+      const queryPath = range
+        ? `/car_data?session_key=${sessionKey}&driver_number=${driverNumber}&date>=${encodeURIComponent(range.fromIso)}&date<=${encodeURIComponent(range.toIso)}`
+        : `/car_data?session_key=${sessionKey}&driver_number=${driverNumber}`;
+      const rows = asArray<OpenF1CarData>(await get(queryPath), 'car_data');
 
       if (rows.length === 0) {
         return {
           driverNumber,
           sessionKey,
+          lapNumber: range?.lapNumber ?? null,
+          invalidSensorCount: 0,
           points: [],
           maxSpeed: 0,
           averageSpeed: 0,
@@ -147,41 +181,75 @@ export function createOpenF1Client(config: AppConfig): OpenF1Client {
         t: Math.max(0, (new Date(row.date).getTime() - startMs) / 1000),
       }));
 
-      const sampled = downsampleLttb(
-        withTime,
-        config.TELEMETRY_MAX_POINTS,
-        (entry) => entry.t,
-        (entry) => entry.row.speed
-      );
+      // Preserve raw ~3.7 Hz samples for per-lap views (never downsample <= 1200 points).
+      const sampled =
+        range !== undefined || withTime.length <= 1200
+          ? withTime
+          : downsampleLttb(
+              withTime,
+              config.TELEMETRY_MAX_POINTS,
+              (entry) => entry.t,
+              (entry) => entry.row.speed ?? 0
+            );
 
-      const points: TelemetryPoint[] = sampled.map((entry) => ({
-        t: Math.round(entry.t * 10) / 10,
-        date: entry.row.date,
-        speed: entry.row.speed ?? 0,
-        throttle: entry.row.throttle ?? 0,
-        brake: entry.row.brake ?? 0,
-        gear: entry.row.n_gear ?? 0,
-        drs: entry.row.drs ?? 0,
-        rpm: entry.row.rpm ?? 0,
-      }));
+      let invalidSensorCount = 0;
+      const points: TelemetryPoint[] = sampled.map((entry) => {
+        const throttle = sanitizePercentSensor(entry.row.throttle);
+        const brake = sanitizePercentSensor(entry.row.brake);
+        if (throttle.invalid || brake.invalid) invalidSensorCount += 1;
+        return {
+          t: Math.round(entry.t * 1000) / 1000,
+          date: entry.row.date,
+          speed: entry.row.speed ?? 0,
+          throttle: throttle.value,
+          brake: brake.value,
+          gear: entry.row.n_gear ?? 0,
+          drs: entry.row.drs ?? 0,
+          rpm: entry.row.rpm ?? 0,
+        };
+      });
 
       const speedSum = ordered.reduce((total, row) => total + (row.speed ?? 0), 0);
-      const drsSamples = ordered.filter((row) => row.drs !== null);
+      const drsSamples = ordered.filter((row) => row.drs !== null && row.drs !== undefined);
       const drsOpen = drsSamples.filter((row) => [10, 12, 14].includes(row.drs ?? 0)).length;
-      const throttleSamples = ordered.filter((row) => row.throttle !== null);
-      const fullThrottle = throttleSamples.filter((row) => (row.throttle ?? 0) >= 95).length;
+      const validThrottleSamples = ordered
+        .map((row) => sanitizePercentSensor(row.throttle))
+        .filter((entry) => !entry.invalid);
+      const fullThrottle = validThrottleSamples.filter((entry) => entry.value >= 95).length;
 
       return {
         driverNumber,
         sessionKey,
+        lapNumber: range?.lapNumber ?? null,
+        invalidSensorCount,
         points,
         maxSpeed: ordered.reduce((max, row) => Math.max(max, row.speed ?? 0), 0),
         averageSpeed: Math.round(speedSum / ordered.length),
         drsOpenPercent: drsSamples.length > 0 ? Math.round((drsOpen / drsSamples.length) * 100) : 0,
         fullThrottlePercent:
-          throttleSamples.length > 0 ? Math.round((fullThrottle / throttleSamples.length) * 100) : 0,
+          validThrottleSamples.length > 0
+            ? Math.round((fullThrottle / validThrottleSamples.length) * 100)
+            : 0,
         downsampledFrom: ordered.length,
       };
+    },
+
+    location: async (sessionKey, driverNumber, range) => {
+      const path = `/location?session_key=${sessionKey}&driver_number=${driverNumber}&date>=${encodeURIComponent(range.fromIso)}&date<=${encodeURIComponent(range.toIso)}`;
+      const rows = asArray<{ x?: number | null; y?: number | null; date?: string | null }>(
+        await get(path),
+        'location'
+      );
+      return rows
+        .filter(
+          (r): r is { x: number; y: number; date: string } =>
+            typeof r.x === 'number' &&
+            Number.isFinite(r.x) &&
+            typeof r.y === 'number' &&
+            Number.isFinite(r.y) &&
+            typeof r.date === 'string'
+        )
+        .map((r) => ({ x: r.x, y: r.y, date: r.date }));
     },
   };
 }

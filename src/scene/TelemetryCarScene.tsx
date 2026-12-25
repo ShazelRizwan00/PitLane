@@ -7,7 +7,8 @@ import * as THREE from 'three';
 import { GlbCar, SceneErrorBoundary, type PreparedCar } from './carAsset';
 import { F1Car } from './F1Car';
 import { DEFAULT_LIVERY } from './livery';
-import { carPathFor, useCarModel, type CarId } from './modelMode';
+import { CAR_ROSTER, DEFAULT_CAR_ID, carPathFor, useCarModel, type CarId } from './modelMode';
+import { useQualityPreference } from './quality';
 import { ReflectiveFloor } from './ReflectiveFloor';
 import { StudioEnvironment } from './StudioEnvironment';
 import { VolumetricBeams, type BeamSpec } from './VolumetricBeams';
@@ -273,9 +274,16 @@ function TelemetryRig({
  */
 export default function TelemetryCarScene(props: TelemetryCarSceneProps) {
   const model = useCarModel();
-  const carId = props.carId ?? 'rb22';
+  const { preference } = useQualityPreference();
+  const carId = props.carId ?? DEFAULT_CAR_ID;
+  const spec = CAR_ROSTER[carId];
   const modelPath = carPathFor(carId, 'mobile');
-  const desktop = model.width >= 768 && !props.reducedMotion;
+  const highFx =
+    preference === 'reduced'
+      ? false
+      : preference === 'cinematic' || preference === 'standard'
+        ? !props.reducedMotion
+        : model.width >= 768 && !props.reducedMotion;
   const [handles, setHandles] = useState<PreparedCar['materials'] | null>(null);
 
   const handlePrepared = useCallback((prepared: PreparedCar) => {
@@ -299,7 +307,7 @@ export default function TelemetryCarScene(props: TelemetryCarSceneProps) {
       <color attach="background" args={['#04060e']} />
       <fog attach="fog" args={['#04060e', 11, 25]} />
       <StudioEnvironment resolution={128} accentColor={props.teamColor} />
-      <TelemetryRig {...props} reflective={desktop} carHandles={handles} />
+      <TelemetryRig {...props} reflective={highFx} carHandles={handles} />
       <Suspense fallback={<F1Car livery={DEFAULT_LIVERY} />}>
         {model.mode === 'glb' ? (
           <SceneErrorBoundary fallback={<F1Car livery={DEFAULT_LIVERY} />}>
@@ -307,6 +315,8 @@ export default function TelemetryCarScene(props: TelemetryCarSceneProps) {
               key={modelPath}
               path={modelPath}
               lod="mobile"
+              modelTitle={spec.title}
+              frontFacing={spec.frontFacing}
               publishDiagnostics={false}
               onPrepared={handlePrepared}
             />
@@ -325,7 +335,7 @@ export default function TelemetryCarScene(props: TelemetryCarSceneProps) {
           color="#000000"
         />
       </Suspense>
-      {desktop ? (
+      {highFx ? (
         <EffectComposer multisampling={0} enableNormalPass={false} frameBufferType={THREE.HalfFloatType}>
           <Bloom
             intensity={0.68}

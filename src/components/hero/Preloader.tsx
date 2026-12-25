@@ -1,6 +1,7 @@
 import { useProgress } from '@react-three/drei';
 import { motion } from 'motion/react';
 import { useEffect, useState } from 'react';
+import { useSelectedCar } from '@/scene/modelMode';
 
 interface PreloaderProps {
   onDone: () => void;
@@ -9,10 +10,11 @@ interface PreloaderProps {
 const FALLBACK_MS = 12_000;
 
 /**
- * Real GLB download preloader for the 2026 Oracle Red Bull Racing RB22.
+ * Dynamic GLB download preloader for the selected Red Bull Dynasty chassis.
  */
 export default function Preloader({ onDone }: PreloaderProps) {
   const { progress, active } = useProgress();
+  const { spec } = useSelectedCar();
   const [timedOut, setTimedOut] = useState(false);
 
   useEffect(() => {
@@ -35,12 +37,16 @@ export default function Preloader({ onDone }: PreloaderProps) {
       initial={{ opacity: 1 }}
       exit={{ opacity: 0, transition: { duration: 0.55, ease: [0.16, 1, 0.3, 1] } }}
       aria-live="polite"
-      aria-label="Loading the 2026 car"
+      aria-label={`Loading ${spec.title}`}
     >
       <div className="flex items-start justify-between">
         <div className="flex items-center gap-3">
-          <span className="inline-block h-3.5 w-[2.5px] bg-accent" aria-hidden />
-          <p className="eyebrow text-chalk">PitLane AI · 2026</p>
+          <span
+            className="inline-block h-3.5 w-[2.5px]"
+            style={{ backgroundColor: spec.accent }}
+            aria-hidden
+          />
+          <p className="eyebrow text-chalk">PitLane AI · {spec.year}</p>
         </div>
         <p className="num text-[10px] uppercase tracking-[0.24em] text-cyan">
           {timedOut ? 'Proceeding' : 'Initializing wind tunnel'}
@@ -50,9 +56,10 @@ export default function Preloader({ onDone }: PreloaderProps) {
       <div className="mx-auto w-full max-w-2xl">
         <div className="flex items-end justify-between gap-6">
           <div>
-            <p className="eyebrow mb-3 text-gold">3D Aerodynamic Centerpiece</p>
+            <p className="eyebrow mb-3 text-gold">Milton Keynes Wind-Tunnel Cathedral</p>
             <p className="display text-[clamp(2rem,5.5vw,3.8rem)] text-chalk">
-              2026 Red Bull <span className="text-accent">RB22</span>
+              {spec.year} Red Bull{' '}
+              <span style={{ color: spec.accent }}>{spec.shortName}</span>
             </p>
           </div>
           <p className="num text-[clamp(1.8rem,4.2vw,2.8rem)] leading-none text-gold tabular-nums">
@@ -71,16 +78,18 @@ export default function Preloader({ onDone }: PreloaderProps) {
         </div>
 
         <div className="num mt-4 flex items-center justify-between text-[9px] uppercase tracking-[0.24em] text-ash-dim">
-          <span>PMREM studio · AI telemetry · RB22 mesh</span>
-          <span>{timedOut ? 'Timeout' : 'Geometry & matte clearcoat'}</span>
+          <span>
+            Wet obsidian floor · {spec.powerUnit} · {spec.shortName} mesh
+          </span>
+          <span>{timedOut ? 'Timeout' : '4K liveries & cinema shaders'}</span>
         </div>
       </div>
 
       <div className="flex items-end justify-between">
         <p className="num max-w-xs text-[9px] uppercase leading-relaxed tracking-[0.18em] text-ash-dim">
-          2026 Oracle Red Bull Racing RB22
+          {spec.title}
         </p>
-        <p className="eyebrow text-ash-dim">Stage ready</p>
+        <p className="eyebrow text-ash-dim">Cathedral ready</p>
       </div>
     </motion.div>
   );

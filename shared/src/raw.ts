@@ -62,6 +62,7 @@ export interface RawRace {
   Sprint?: RawSessionSchedule;
   SprintQualifying?: RawSessionSchedule;
   Results?: RawResult[];
+  SprintResults?: RawResult[];
 }
 
 export interface RawResultTime {
@@ -192,16 +193,16 @@ export interface OpenF1Lap {
 }
 
 export interface OpenF1CarData {
-  brake: number;
+  brake: number | null;
   date: string;
   driver_number: number;
-  drs: number;
+  drs: number | null;
   meeting_key: number;
-  n_gear: number;
-  rpm: number;
+  n_gear: number | null;
+  rpm: number | null;
   session_key: number;
-  speed: number;
-  throttle: number;
+  speed: number | null;
+  throttle: number | null;
 }
 
 export interface OpenF1Interval {
@@ -246,7 +247,7 @@ export interface OpenF1SessionResult {
   gap_to_leader: number | string | (number | string | null)[] | null;
   number_of_laps: number;
   meeting_key: number;
-  position: number;
+  position: number | null;
   session_key: number;
 }
 

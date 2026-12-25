@@ -3,7 +3,7 @@ import { useId, useState } from 'react';
 import type { TelemetryPoint } from '@shared/schemas';
 
 /**
- * Interactive speed trace with throttle, brake, gear, and DRS overlays.
+ * Interactive speed trace with throttle, brake, and gear overlays.
  * Scrubbing streams the active sample to `onSampleHover` so the 3D car rig
  * reacts in real time.
  */
@@ -95,9 +95,6 @@ export function TelemetryTrace({
             </span>
             <span className="text-gold">G{activePoint.gear}</span>
             <span className="text-ash">{activePoint.rpm.toLocaleString()} rpm</span>
-            <span className={activePoint.drs >= 10 ? 'text-cyan' : 'text-ash-dim'}>
-              {activePoint.drs >= 10 ? 'DRS OPEN' : 'DRS'}
-            </span>
           </div>
         ) : (
           <div className="num flex items-center gap-4 text-[10px] uppercase tracking-[0.16em] text-ash-dim">

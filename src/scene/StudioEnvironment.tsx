@@ -1,11 +1,14 @@
 import { Environment, Lightformer } from '@react-three/drei';
 
 /**
- * Procedural Milton Keynes Night-Launch studio environment.
+ * High-contrast commercial automotive studio environment.
  *
- * Tuned specifically to sculpt the matte midnight-navy Red Bull RB22 carbon
- * bodywork and sunburst yellow airbox with crisp titanium-white overhead blades,
- * electric-cyan side strips, and a racing-crimson rear rim accent.
+ * Sculpted to carve satin-navy Red Bull carbon bodywork and gleam cleanly
+ * across the rain-slicked wet obsidian floor:
+ * - Razor-crisp overhead titanium spine light blade
+ * - Dual asymmetric side shoulder softbox strips (ice-white + warm gold)
+ * - Front nose low kicker + rear wing separation rim blade
+ * - Dynamic era-tinted rear cathedral kicker circle
  */
 export function StudioEnvironment({
   resolution,
@@ -16,70 +19,90 @@ export function StudioEnvironment({
 }) {
   return (
     <Environment resolution={resolution} frames={1} background={false}>
-      {/* Overhead titanium-white light blade for matte navy sculpting */}
+      {/* Primary overhead spine blade */}
       <Lightformer
         form="rect"
-        intensity={3.4}
-        color="#f5f8ff"
-        scale={[16, 5.4, 1]}
-        position={[0, 9.2, 0.5]}
+        intensity={4.2}
+        color="#f7f9ff"
+        scale={[1.4, 15, 1]}
+        position={[0, 9.0, 0.2]}
+        rotation-x={Math.PI / 2}
+        rotation-z={Math.PI / 2}
+      />
+
+      {/* Secondary soft overhead wing fill */}
+      <Lightformer
+        form="rect"
+        intensity={2.2}
+        color="#dce8ff"
+        scale={[14, 4.4, 1]}
+        position={[0, 8.2, 1.4]}
         rotation-x={Math.PI / 2}
       />
 
-      {/* Tall side softboxes: cool blue + warm sunburst gold sidepod reflections */}
+      {/* Side shoulder strips sculpting sidepods & halo */}
       <Lightformer
         form="rect"
-        intensity={4.5}
-        color="#e8f2ff"
-        scale={[0.6, 12, 1]}
-        position={[7.6, 4, 2.4]}
+        intensity={5.0}
+        color="#eef4ff"
+        scale={[0.55, 12, 1]}
+        position={[7.4, 3.6, 2.2]}
         rotation-y={-Math.PI / 2}
       />
       <Lightformer
         form="rect"
-        intensity={3.5}
-        color="#ffe9a8"
-        scale={[0.6, 12, 1]}
-        position={[-7.6, 4, -1.6]}
+        intensity={3.8}
+        color="#ffe6a0"
+        scale={[0.55, 12, 1]}
+        position={[-7.4, 3.6, -1.4]}
         rotation-y={Math.PI / 2}
       />
 
-      {/* Front nose kicker */}
+      {/* Low front nose kicker */}
       <Lightformer
         form="rect"
-        intensity={2.6}
+        intensity={3.0}
         color="#ffffff"
-        scale={[9, 1.2, 1]}
-        position={[0, 1.5, 11]}
-        rotation-y={0}
+        scale={[9.5, 1.0, 1]}
+        position={[0, 1.35, 11.2]}
       />
 
-      {/* Rear rim strip separating dark carbon rear wing from midnight space */}
+      {/* Rear rim blade separating dark carbon rear wing from cathedral mist */}
       <Lightformer
         form="rect"
-        intensity={5.4}
+        intensity={6.0}
         color="#ffffff"
-        scale={[11, 0.55, 1]}
-        position={[0, 1.15, -8.2]}
+        scale={[12, 0.5, 1]}
+        position={[0, 1.25, -8.5]}
       />
 
-      {/* Subtle warm sunburst floor bounce */}
+      {/* Subtle warm floor bounce */}
       <Lightformer
         form="rect"
-        intensity={0.8}
+        intensity={0.9}
         color="#ffd000"
-        scale={[12, 0.6, 1]}
-        position={[0, -1.9, 3]}
+        scale={[12, 0.55, 1]}
+        position={[0, -2.0, 2.8]}
         rotation-x={-Math.PI / 2}
       />
 
-      {/* Dynamic racing-crimson / team rim accent */}
+      {/* Cool floor counter-bounce */}
+      <Lightformer
+        form="rect"
+        intensity={0.75}
+        color="#1ec8ff"
+        scale={[10, 0.5, 1]}
+        position={[0, -1.9, -2.5]}
+        rotation-x={-Math.PI / 2}
+      />
+
+      {/* Dynamic era-accent rear rim kicker */}
       <Lightformer
         form="circle"
-        intensity={2.4}
+        intensity={2.8}
         color={accentColor}
-        scale={[4.0, 4.0, 1]}
-        position={[-5.5, 5.2, -6]}
+        scale={[4.5, 4.5, 1]}
+        position={[-5.2, 5.0, -6.2]}
       />
     </Environment>
   );

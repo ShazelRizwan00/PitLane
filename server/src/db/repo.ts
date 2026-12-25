@@ -23,6 +23,12 @@ export interface Repo {
     target?: string;
     limit?: number;
   }) => PredictionSnapshot[];
+  readLatestPredictionResult: (query: {
+    season: number;
+    round: number;
+    target?: string;
+    provider?: string;
+  }) => PredictionResult | null;
   latestPredictionRun: () => PredictionSnapshot | null;
   saveSessionSnapshot: (input: SessionSnapshotInput) => void;
   readSessionSnapshot: <T>(query: {
@@ -108,6 +114,25 @@ export function createRepo(handle: DatabaseHandle): Repo {
         .limit(limit)
         .all();
       return rows.map(toSnapshot);
+    },
+
+    readLatestPredictionResult: ({ season, round, target, provider }) => {
+      const conditions = [eq(predictionRuns.season, season), eq(predictionRuns.round, round)];
+      if (target) conditions.push(eq(predictionRuns.target, target));
+      if (provider) conditions.push(eq(predictionRuns.provider, provider));
+      const row = db
+        .select({ payload: predictionRuns.payload })
+        .from(predictionRuns)
+        .where(and(...conditions))
+        .orderBy(desc(predictionRuns.createdAt))
+        .limit(1)
+        .get();
+      if (!row) return null;
+      try {
+        return JSON.parse(row.payload) as PredictionResult;
+      } catch {
+        return null;
+      }
     },
 
     latestPredictionRun: () => {

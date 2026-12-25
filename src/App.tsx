@@ -2,7 +2,6 @@ import { AnimatePresence, motion, useReducedMotion, useScroll } from 'motion/rea
 import { Suspense, lazy } from 'react';
 import { Route, Routes, useLocation } from 'react-router-dom';
 import { Footer, Nav } from '@/components/layout/Shell';
-import { CursorSpotlight } from '@/components/layout/Atmosphere';
 import { CommandPalette } from '@/components/ui/CommandPalette';
 import { brandRail, pageTransition } from '@/motion/presets';
 
@@ -32,7 +31,7 @@ function PageFallback() {
   );
 }
 
-/** Brand rail: a dual-tone shutter sweep across the top on every route change. */
+/** Brand rail: a quiet warm-ivory shutter sweep across the top on route change. */
 function BrandRail() {
   const location = useLocation();
   const reduce = useReducedMotion();
@@ -41,7 +40,7 @@ function BrandRail() {
     <AnimatePresence mode="wait">
       <motion.div
         key={location.pathname}
-        className="pointer-events-none fixed inset-x-0 top-0 z-[65] h-[2px] origin-left bg-accent"
+        className="pointer-events-none fixed inset-x-0 top-0 z-[65] h-[1px] origin-left bg-chalk/45"
         variants={brandRail}
         initial="initial"
         animate="animate"
@@ -59,7 +58,7 @@ function ScrollProgressSpine() {
   if (reduce) return null;
   return (
     <motion.div
-      className="pointer-events-none fixed inset-x-0 top-0 z-[64] h-[2px] origin-left bg-accent/80"
+      className="pointer-events-none fixed inset-x-0 top-0 z-[64] h-[1px] origin-left bg-chalk/35"
       style={{ scaleX: scrollYProgress }}
       aria-hidden
     />
@@ -71,8 +70,8 @@ export function App() {
 
   return (
     <div className="relative min-h-screen bg-ink">
+      <div className="cinema-grain" aria-hidden />
       <div className="cinema-vignette" aria-hidden />
-      <CursorSpotlight />
       <ScrollProgressSpine />
       <BrandRail />
       <a

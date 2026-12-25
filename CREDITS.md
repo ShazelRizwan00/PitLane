@@ -31,6 +31,14 @@ other Mercedes driver; the asset is shown as authored rather than re-badged.
 The licence requires attribution: keep the credit line in the site footer and
 the hero caption, or the asset must be removed.
 
+### 2021 Red Bull Racing RB16B & 2023 Oracle Red Bull Racing RB19
+
+User-supplied GLB assets kept untouched in `New Models/` (not served):
+- `New Models/RB16b/source/rb16.glb` → `public/models/rb16b.glb` (desktop) & `public/models/rb16b-mobile.glb` (mobile)
+- `New Models/RB19/oracle_red_bull_f1_car_rb19_2023.glb` → `public/models/rb19.glb` (desktop) & `public/models/rb19-mobile.glb` (mobile)
+
+Optimised with `gltf-transform` (joined meshes, quantized geometry, stripped unused vertex attributes, WebP textures capped at 1024 px desktop / 512 px mobile) for the three-car Red Bull Dynasty 3D showroom alongside the RB22.
+
 ### 2026 Oracle Red Bull Racing RB22
 
 User-supplied 2026 RB22 GLB (`art-source/models/2026_redbull_rb22.glb`, not served),

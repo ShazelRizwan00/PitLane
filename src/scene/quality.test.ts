@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  QUALITY_LABELS,
+  QUALITY_PREFERENCES,
   downgradeTier,
   governorStep,
+  isQualityPreference,
   parseQualityOverride,
   promoteTier,
+  readStoredQualityPreference,
   resolveQualityTier,
   sampleFps,
   shouldPromote,
@@ -124,5 +128,21 @@ describe('tierSettings', () => {
     expect(tierSettings('reduced').turntable).toBe(false);
     expect(tierSettings('reduced-motion').sweep).toBe(false);
     expect(tierSettings('cinematic').turntable).toBe(true);
+  });
+});
+
+describe('quality preferences', () => {
+  it('validates preference values strictly', () => {
+    for (const pref of QUALITY_PREFERENCES) {
+      expect(isQualityPreference(pref)).toBe(true);
+      expect(QUALITY_LABELS[pref].label.length).toBeGreaterThan(0);
+    }
+    expect(isQualityPreference('ultra')).toBe(false);
+    expect(isQualityPreference('reduced-motion')).toBe(false);
+    expect(isQualityPreference(null)).toBe(false);
+  });
+
+  it('defaults to auto when storage is unavailable', () => {
+    expect(readStoredQualityPreference()).toBe('auto');
   });
 });

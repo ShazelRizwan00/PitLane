@@ -9,14 +9,14 @@
    ========================================================================== */
 
 @theme {
-  --color-ink: #05070d;
-  --color-ink-raised: #0a0f1c;
-  --color-ink-soft: #101729;
-  --color-line: #1b243b;
-  --color-line-bright: #2c3a5e;
-  --color-chalk: #f4f6fa;
-  --color-ash: #9aa6c2;
-  --color-ash-dim: #616d8a;
+  --color-ink: #04060e;
+  --color-ink-raised: #090e1b;
+  --color-ink-soft: #0f1628;
+  --color-line: #192136;
+  --color-line-bright: #2a3654;
+  --color-chalk: #f3efe6;
+  --color-ash: #949db0;
+  --color-ash-dim: #5d677e;
   --color-gold: #ffd000;
   --color-gold-dim: #b59200;
   --color-accent: #ff1e32;
@@ -37,7 +37,7 @@
 :root {
   color-scheme: dark;
   --rail: 1.85;
-  --grain-opacity: 0.05;
+  --grain-opacity: 0.035;
 }
 
 @layer base {
@@ -57,7 +57,7 @@
     font-family: var(--font-sans);
     font-size: 15px;
     line-height: 1.55;
-    overflow-x: hidden;
+    overflow-x: clip;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     font-feature-settings: 'ss01' 1;
@@ -100,6 +100,32 @@
 /* ==========================================================================
    Type primitives
    ========================================================================== */
+
+@utility display-monument {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-stretch: 68%;
+  text-transform: uppercase;
+  letter-spacing: -0.04em;
+  line-height: 0.86;
+}
+
+@utility display-cut {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-stretch: 72%;
+  letter-spacing: -0.035em;
+  line-height: 0.9;
+}
+
+@utility floodlight-wash {
+  background-image: radial-gradient(
+    65% 55% at 82% 8%,
+    rgba(243, 239, 230, 0.055),
+    rgba(148, 157, 176, 0.02) 45%,
+    transparent 72%
+  );
+}
 
 @utility display-xl {
   font-family: var(--font-display);

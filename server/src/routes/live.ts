@@ -6,6 +6,7 @@ import {
   SessionSummaryResponseSchema,
   SessionsResponseSchema,
   TelemetryResponseSchema,
+  TrackOutlineResponseSchema,
 } from '../../../shared/src/schemas';
 import type { LiveService } from '../services/live';
 import type { AppConfig } from '../config';
@@ -54,12 +55,29 @@ export function registerLiveRoutes(
   app.get('/api/live/session/:key/telemetry', async (request, reply) => {
     const sessionKey = sessionKeyFrom(request);
     const query = z
-      .object({ driver: z.coerce.number().int().min(1).max(999) })
+      .object({
+        driver: z.coerce.number().int().min(1).max(999),
+        lap: z.coerce.number().int().positive().optional(),
+      })
       .safeParse(request.query);
     if (!query.success) throw new ApiError('VALIDATION', 'A driver number is required (?driver=1).');
 
-    const { value, meta } = await live.telemetry(sessionKey, query.data.driver);
+    const { value, meta } = await live.telemetry(sessionKey, query.data.driver, query.data.lap);
     return sendContract(reply, TelemetryResponseSchema, { series: value, meta }, meta);
+  });
+
+  app.get('/api/live/track-outline', async (request, reply) => {
+    const query = z
+      .object({
+        year: z.coerce.number().int().min(1950).max(2100).optional(),
+        date: z.string().min(8),
+        country: z.string().optional(),
+      })
+      .safeParse(request.query);
+    if (!query.success) throw new ApiError('VALIDATION', 'A valid date parameter is required (?date=YYYY-MM-DD).');
+    const year = query.data.year ?? config.SEASON;
+    const { value, meta } = await live.trackOutline(year, query.data.date, query.data.country);
+    return sendContract(reply, TrackOutlineResponseSchema, { ...value, meta }, meta);
   });
 
   app.get('/api/live/status', async () => ({

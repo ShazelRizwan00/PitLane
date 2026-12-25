@@ -15,6 +15,7 @@ interface CarCalloutsProps {
   callouts: CalloutDatum[];
   chapter: number;
   reducedMotion: boolean;
+  hidden?: boolean;
 }
 
 /**
@@ -25,11 +26,11 @@ interface CarCalloutsProps {
  * behind the bodywork instead of floating through it. Every value here comes
  * from the API; nothing is typed by hand.
  */
-export function CarCallouts({ callouts, chapter, reducedMotion }: CarCalloutsProps) {
+export function CarCallouts({ callouts, chapter, reducedMotion, hidden = false }: CarCalloutsProps) {
   return (
     <group>
       {callouts.map((callout) => {
-        const active = chapter >= callout.fromChapter;
+        const active = !hidden && chapter >= callout.fromChapter;
         return (
           <Html
             key={callout.id}
